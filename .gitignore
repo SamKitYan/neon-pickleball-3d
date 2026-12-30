@@ -1,0 +1,6 @@
+# Exclude unused prototype assets & OS clutter
+assets/models/anime-gamer-girl.glb
+assets/models/samurai-warrior-character.glb
+assets/models/characters_preview.webp
+.DS_Store
+Thumbs.db

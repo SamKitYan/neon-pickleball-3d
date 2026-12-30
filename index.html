@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEON PICKLEBALL 3D</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Global Top-Right Compact Settings Menu (Zero Scoreboard Overlap!) -->
+  <div class="global-tools">
+    <button id="settings-menu-btn" class="pill-btn settings-trigger" type="button">⚙️ 設定 ▾</button>
+    <div id="settings-dropdown" class="settings-dropdown hidden">
+      <button id="rules-btn" class="drop-item" type="button">📖 官方規則</button>
+      <button id="hints-btn" class="drop-item" type="button">提示：開</button>
+      <button id="keys-btn" class="drop-item" type="button">⌨️ 按鍵設定</button>
+      <button id="sfx-btn" class="drop-item" type="button">音效：開</button>
+      <button id="lang-btn" class="drop-item" type="button">🌐 English</button>
+    </div>
+  </div>
+
+  <!-- MAIN MENU OVERLAY -->
+  <div id="menu-overlay" class="overlay">
+    <div class="menu-card">
+      <div class="brand-header">
+        <div class="brand-badge">SEASON 01 · CYBER ROBOT LEAGUE</div>
+        <h1 data-i18n="title">NEON PICKLEBALL 3D</h1>
+      </div>
+
+      <!-- Mode Selection: Classic vs Fever -->
+      <div class="mode-row">
+        <button type="button" class="mode-option" data-mode="classic">
+          <div class="mode-title">🎾 <span data-i18n="modeClassic">經典模式</span></div>
+          <div class="mode-desc" data-i18n="modeClassicDesc">純技巧對決・官方 USAP 球例・真實球路</div>
+        </button>
+        <button type="button" class="mode-option active" data-mode="fever">
+          <div class="mode-title">⚡ <span data-i18n="modeFever">技能對決模式</span></div>
+          <div class="mode-desc" data-i18n="modeFeverDesc">官方規則 ＋ SKILL POWER 必殺技 ＋ 精準卸力反制</div>
+        </button>
+      </div>
+
+      <!-- Format + Difficulty + Score Row -->
+      <div class="settings-strip">
+        <div class="seg-group">
+          <button type="button" class="seg-btn active" data-format="1v1" data-i18n="format1v1">1v1 單打</button>
+          <button type="button" class="seg-btn" data-format="2v2" data-i18n="format2v2">2v2 雙打</button>
+        </div>
+
+        <div class="seg-group">
+          <span class="seg-label" data-i18n="selectCourt">霓虹球場主題</span>
+          <button type="button" class="seg-btn active" data-court="neon">🌃 賽博夜場</button>
+          <button type="button" class="seg-btn" data-court="sunset">🌅 蒸氣日落</button>
+          <button type="button" class="seg-btn" data-court="sunny">⚡ 未來白晝</button>
+        </div>
+
+        <div class="seg-group">
+          <span class="seg-label" data-i18n="difficulty">AI 難度</span>
+          <button type="button" class="seg-btn" data-diff="easy">新手</button>
+          <button type="button" class="seg-btn active" data-diff="normal">進階</button>
+          <button type="button" class="seg-btn" data-diff="hard">大師</button>
+        </div>
+
+        <div class="seg-group">
+          <span class="seg-label" data-i18n="winTarget">決勝分</span>
+          <button type="button" class="seg-btn" data-score="7">7</button>
+          <button type="button" class="seg-btn active" data-score="11">11</button>
+          <button type="button" class="seg-btn" data-score="15">15</button>
+          <button type="button" class="seg-btn" data-score="21">21</button>
+        </div>
+      </div>
+
+      <!-- Character Playstyle Archetype Selection (Power / Technique / All-Round) -->
+      <div class="section-label" data-i18n="selectChar">選擇球員類型（影響球速・旋轉・3D 造型與球拍）</div>
+      <div id="char-grid" class="char-grid"></div>
+
+      <!-- Free Customization Strip: Playstyle + Robot Armor Color + Paddle Neon Color -->
+      <div id="custom-strip" class="custom-strip">
+        <div class="custom-group">
+          <span class="custom-lbl" data-i18n="customPlaystyle">玩法類型</span>
+          <div id="custom-playstyle-row" class="custom-pills"></div>
+        </div>
+        <div class="custom-group">
+          <span class="custom-lbl" data-i18n="customArmorColor">機體塗裝色</span>
+          <div id="custom-armor-row" class="swatch-row"></div>
+        </div>
+        <div class="custom-group">
+          <span class="custom-lbl" data-i18n="customPaddleColor">球拍霓虹色</span>
+          <div id="custom-paddle-row" class="swatch-row"></div>
+        </div>
+      </div>
+
+      <!-- Skill Power Picker (Shown in Skill Power Mode) -->
+      <div id="skill-section" class="skill-section">
+        <div class="section-label" data-i18n="selectSkill">搭配 SKILL POWER 必殺技</div>
+        <div id="skill-grid" class="skill-grid"></div>
+      </div>
+
+      <!-- Primary Actions -->
+      <div class="cta-row">
+        <button id="btn-start-ai" type="button" class="btn-primary" data-i18n="playAI">單人對 AI 開打</button>
+        <button id="btn-open-online" type="button" class="btn-secondary" data-i18n="playOnline">網上連線開房</button>
+      </div>
+
+      <!-- Compact Controls Cheat Sheet (Synced live with Custom Keybindings!) -->
+      <div class="controls-strip">
+        <span class="ctrl-item"><kbd id="menu-kb-move">WASD</kbd> <span data-i18n="ctrlMove">走位＋落點</span></span>
+        <span class="ctrl-item"><kbd id="menu-kb-drive">Space</kbd> <span data-i18n="ctrlDrive">平抽／蓄力／發球</span></span>
+        <span class="ctrl-item"><kbd id="menu-kb-smash">F</kbd> <span data-i18n="ctrlSmash">直接扣殺</span></span>
+        <span class="ctrl-item"><kbd id="menu-kb-spin">C</kbd> <span data-i18n="ctrlSpin">旋轉球</span></span>
+        <span class="ctrl-item"><kbd id="menu-kb-dink">J</kbd> <span data-i18n="ctrlDink">輕吊／卸力</span></span>
+        <span class="ctrl-item"><kbd id="menu-kb-lob">K</kbd> <span data-i18n="ctrlLob">挑高</span></span>
+        <span class="ctrl-item"><kbd id="menu-kb-skill">E</kbd> <span data-i18n="ctrlSkill">大招／瞬步</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ONLINE MULTIPLAYER MODAL -->
+  <div id="online-modal" class="overlay hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 data-i18n="onlineTitle">網上連線對戰（P2P 免費房間）</h2>
+        <button id="btn-close-online" type="button" class="pill-btn">✕</button>
+      </div>
+
+      <div id="online-entry-view">
+        <p class="muted-note" data-i18n="waitingPlayers">分享房號或邀請連結畀朋友，最多支援 2v2（4 人）連線！</p>
+        <div class="online-split">
+          <button id="btn-create-room" type="button" class="btn-primary" data-i18n="createRoom">建立房間（做房主）</button>
+          <div class="join-box">
+            <input id="join-code-input" type="text" maxlength="6" placeholder="輸入 4 位房號" />
+            <button id="btn-join-room" type="button" class="btn-secondary" data-i18n="joinBtn">加入房間</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="online-lobby-view" class="hidden">
+        <div class="room-code-bar">
+          <div>
+            <span class="muted-note">ROOM CODE</span>
+            <div id="display-room-code" class="room-code">----</div>
+          </div>
+          <button id="btn-copy-invite" type="button" class="pill-btn" data-i18n="copyLink">複製邀請連結</button>
+        </div>
+        <div id="roster-list" class="roster-list"></div>
+        <button id="btn-start-online" type="button" class="btn-primary full-w" data-i18n="startOnline">開始連線比賽（空位由 AI 補齊）</button>
+      </div>
+
+      <div id="online-error" class="error-text"></div>
+    </div>
+  </div>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hud hidden">
+    <div class="hud-top">
+      <div class="hud-left">
+        <button id="btn-hud-menu" class="pill-btn" type="button" data-i18n="backMenu">返回主選單</button>
+        <div id="hud-mode-badge" class="mode-badge fever">⚡ 技能對決模式 · 1v1</div>
+      </div>
+
+      <div class="scoreboard">
+        <div class="team-score blue">
+          <span id="serve-dot-blue" class="serve-dot" title="Serving">🎾</span>
+          <span class="team-name" data-i18n="blueTeam">藍隊（你）</span>
+          <span id="score-blue" class="score-num">0</span>
+        </div>
+        <div class="score-sep">
+          <span id="official-score-call" class="official-call">0 - 0</span>
+          <small id="score-target">/ 11</small>
+        </div>
+        <div class="team-score red">
+          <span id="score-red" class="score-num">0</span>
+          <span class="team-name" data-i18n="redTeam">紅隊（對手）</span>
+          <span id="serve-dot-red" class="serve-dot hidden" title="Serving">🎾</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rule & Status Badges -->
+    <div class="status-stack">
+      <div id="rally-counter" class="status-pill rally hidden">🔥 4 連擊 RALLY · +13%</div>
+      <div id="two-bounce-badge" class="status-pill info hidden" data-i18n="twoBounce">雙彈規則生效中</div>
+      <div id="kitchen-warning" class="status-pill warn hidden" data-i18n="kitchenWarn">⚠ 廚房區：等球彈地先可擊球！</div>
+    </div>
+
+    <!-- Center Callout & Serve Prompt -->
+    <div id="callout-banner" class="callout hidden">PERFECT!</div>
+    <div id="serve-prompt" class="serve-prompt hidden">按 [空白鍵] 發球！</div>
+
+    <!-- Bottom Skill Power Gauge + Mini Key Hints -->
+    <div class="hud-bottom">
+      <div id="fever-panel" class="fever-panel">
+        <div class="fever-header">
+          <span id="fever-skill-label">🔥 火焰爆殺球</span>
+          <span id="fever-ready-hint">SKILL POWER</span>
+          <span id="fever-pct">0%</span>
+        </div>
+        <div class="fever-track">
+          <div id="fever-bar-fill" class="fever-fill"></div>
+        </div>
+      </div>
+
+      <div class="mini-keys">
+        <span><b id="hud-kb-move">WASD</b> 移動＋落點</span>
+        <span><b id="hud-kb-drive">Space</b> 平抽／蓄力</span>
+        <span><b id="hud-kb-smash">F</b> 扣殺 💥</span>
+        <span><b id="hud-kb-spin">C</b> 旋轉 🌀</span>
+        <span><b id="hud-kb-dink">J</b> 輕吊／卸力</span>
+        <span><b id="hud-kb-lob">K</b> 挑高</span>
+        <span id="mini-key-skill"><b id="hud-kb-skill">E</b> 大招／瞬步</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- OFFICIAL PICKLEBALL RULES MODAL -->
+  <div id="rules-modal" class="overlay hidden">
+    <div class="modal-card rules-card">
+      <div class="modal-head">
+        <h2 data-i18n="rulesTitle">📖 官方匹克球（Pickleball）完整規則</h2>
+        <button id="btn-close-rules" type="button" class="pill-btn">✕</button>
+      </div>
+      <div class="rules-grid">
+        <div class="rule-box">
+          <h4>🏟️ 場地尺寸（標準 20×44 呎）</h4>
+          <p>寬 6.10m × 長 13.42m、中央網高 34 吋（0.86m）；球網兩側延伸 7 呎（2.13m）為<strong>非截擊區（廚房 / Kitchen）</strong>，其餘分為左右發球區。</p>
+        </div>
+        <div class="rule-box">
+          <h4>🎾 發球規則（下手／拋球發球）</h4>
+          <p>企底線後方下手（腰部以下）斜對角發球至對方廚房區外之發球區；<strong>按 [Space] 下手發球、按 [J] 拋球彈地發球</strong>。發球擦網落入有效區仍算有效！</p>
+        </div>
+        <div class="rule-box">
+          <h4>2️⃣ 雙彈規則（Two-Bounce Rule）</h4>
+          <p>發球後，<strong>接發球方必須先彈地一次</strong>回擊（第 1 彈）；然後<strong>發球方亦必須先彈地一次</strong>回擊（第 2 彈）。完成兩次彈地後雙方先可凌空截擊！</p>
+        </div>
+        <div class="rule-box">
+          <h4>🚫 非截擊區（廚房）與動量規則</h4>
+          <p>可以喺唔截擊時企入廚房，但<strong>嚴禁踩線或喺廚房內凌空截擊</strong>；就算喺廚房外截擊，慣性踩入廚房亦算<strong>動量違規（Momentum Foul）</strong>！球彈地後則可合法入內擊球。</p>
+        </div>
+        <div class="rule-box">
+          <h4>🏆 計分系統（11 / 15 / 21 分・領先 2 分）</h4>
+          <p><strong>只有發球方可以得分</strong>。雙打報 3 個數字（如 <code>3-2-1</code>＝發球方-接球方-第 1/2 發球者），開局先發球方由第 2 發球者開始（<code>0-0-2</code>）。</p>
+        </div>
+        <div class="rule-box">
+          <h4>🚨 犯規與失分</h4>
+          <p>發球落入廚房或錯區、回球出界／下網／二次彈地、違反雙彈規則、廚房截擊或動量踩線、<strong>觸網（Net Touch）</strong>及<strong>越網擊球（Over-The-Net）</strong>均判犯規！</p>
+        </div>
+      </div>
+      <div class="cta-row" style="margin-top:12px;margin-bottom:0;">
+        <button id="btn-done-rules" type="button" class="btn-primary" data-i18n="closeBtn">完成關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOM KEYBINDINGS MODAL -->
+  <div id="keybinds-modal" class="overlay hidden">
+    <div class="modal-card keybinds-card">
+      <div class="modal-head">
+        <h2 data-i18n="keybindsTitle">⌨️ 自訂遊戲按鍵</h2>
+        <button id="btn-close-keys" type="button" class="pill-btn">✕</button>
+      </div>
+      <p class="muted-note" data-i18n="keybindsDesc">點擊任何動作按鈕，再按鍵盤上想綁定嘅按鍵即可修改（自動儲存）</p>
+      <div id="keybinds-list" class="keybinds-list"></div>
+      <div class="cta-row" style="margin-top:14px;margin-bottom:0;">
+        <button id="btn-reset-keys" type="button" class="btn-secondary" data-i18n="resetKeys">恢復預設按鍵</button>
+        <button id="btn-done-keys" type="button" class="btn-primary" data-i18n="closeBtn">完成關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSE OVERLAY -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="modal-card small">
+      <h2 data-i18n="pause">暫停</h2>
+      <div class="cta-row">
+        <button id="btn-resume" type="button" class="btn-primary" data-i18n="resume">繼續比賽</button>
+        <button id="btn-pause-menu" type="button" class="btn-secondary" data-i18n="backMenu">返回主選單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MATCH END OVERLAY -->
+  <div id="match-end-overlay" class="overlay hidden">
+    <div class="modal-card small">
+      <h2 id="match-end-title">🏆 比賽勝利！</h2>
+      <div id="match-end-score" class="final-score">11 — 7</div>
+      <div class="cta-row">
+        <button id="btn-play-again" type="button" class="btn-primary" data-i18n="playAgain">再打一場</button>
+        <button id="btn-end-menu" type="button" class="btn-secondary" data-i18n="backMenu">返回主選單</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
