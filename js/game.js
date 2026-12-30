@@ -866,15 +866,20 @@ export class PickleballGame {
 
     // --- OFFICIAL TWO-BOUNCE RULE (雙彈規則) ---
     // First 2 shots (serve return + 3rd shot) MUST bounce once on each side before striking!
+    // Smart human timing assist: if standing back at baseline and pressing swing slightly early while ball drops,
+    // wait automatically for the bounce instead of firing a frustrating false foul!
+    // Only call Two-Bounce Fault if genuinely rushing up near the net/Kitchen to volley high in mid-air!
     if (this.ball.rallyHits < 2 && this.ball.bouncesOnSide === 0) {
-      // If deliberately volleyed in mid-air (> 0.48m), immediately call Two-Bounce Fault!
-      if (this.ball.pos.y > 0.48 && distXZ < maxReach * 0.92) {
+      const deliberateServeVolley =
+        Math.abs(player.z) < COURT.KITCHEN_DEPTH + 1.45 &&
+        this.ball.pos.y > 1.15 &&
+        distXZ < 1.15;
+      if (deliberateServeVolley) {
         this._awardFault(player.team, 'twoBounceFault');
         return true;
       }
-      // Small grace buffer right as ball touches floor (< 0.48m) so natural timing isn't frustrating
       if (player.activeSwing) {
-        player.activeSwing.timer = Math.max(player.activeSwing.timer, 0.24);
+        player.activeSwing.timer = Math.max(player.activeSwing.timer, 0.36);
       }
       return false;
     }
