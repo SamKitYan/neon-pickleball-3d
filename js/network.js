@@ -173,6 +173,9 @@ export class OnlineNetwork {
   }
 
   disconnect() {
+    // Locally closing a room must never trigger the guest's host-lost dialog.
+    this.connected = false;
+    this.matchStarted = false;
     for (const conn of this.connections.values()) {
       try {
         conn.close();
@@ -193,7 +196,6 @@ export class OnlineNetwork {
       this.peer = null;
     }
     this.isHost = false;
-    this.connected = false;
     this.roomCode = '';
     this.myPeerId = 'local';
     this.mySlot = 0;
@@ -266,7 +268,7 @@ export class OnlineNetwork {
           const existing = this.roster.find((r) => r.peerId === peerId);
           const freeSlot = existing ? existing.slot : this._findFirstFreeSlot(preferred);
 
-          if (freeSlot === -1) {
+          if (this.matchStarted || freeSlot === -1) {
             conn.send({ type: 'full' });
             setTimeout(() => {
               try {
@@ -295,7 +297,7 @@ export class OnlineNetwork {
                 const hEntry = this.roster.find((r) => r.isHost);
                 const pref = hEntry && hEntry.slot % 2 === 1 ? [0, 2, 3, 1] : [1, 2, 3, 0];
                 assignedSlot = this._findFirstFreeSlot(pref);
-                if (assignedSlot === -1) {
+                if (this.matchStarted || assignedSlot === -1) {
                   conn.send({ type: 'full' });
                   setTimeout(() => {
                     try {
@@ -348,6 +350,7 @@ export class OnlineNetwork {
           });
 
           conn.on('close', () => {
+            if (this.connections.get(peerId) !== conn) return;
             this.connections.delete(peerId);
             this.guestInputs.delete(peerId);
             this.roster = this.roster.filter((r) => r.peerId !== peerId);
@@ -403,10 +406,10 @@ export class OnlineNetwork {
         });
 
         conn.on('data', (msg) => {
-          if (!msg || typeof msg !== 'object') return;
+          if (conn !== this.hostConn || !msg || typeof msg !== 'object') return;
           if (msg.type === 'full') {
             clearTimeout(timeout);
-            reject(new Error('Room is full!'));
+            reject(new Error('Room full or match already started.'));
           } else if (msg.type === 'welcome') {
             clearTimeout(timeout);
             this.format = msg.format || this.format;
@@ -439,6 +442,7 @@ export class OnlineNetwork {
         });
 
         conn.on('close', () => {
+          if (conn !== this.hostConn) return;
           const wasConnected = this.connected;
           this.connected = false;
           if (wasConnected) {
@@ -464,6 +468,7 @@ export class OnlineNetwork {
 
   broadcastStart(config) {
     if (!this.isHost) return;
+    this.matchStarted = true;
     this._broadcast({ type: 'start', config });
   }
 

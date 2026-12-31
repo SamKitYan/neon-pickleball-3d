@@ -13,7 +13,7 @@
       }
     }
   </script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script async src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -32,43 +32,77 @@
 
   <!-- MAIN MENU OVERLAY -->
   <div id="menu-overlay" class="overlay">
-    <div class="menu-card">
-      <div class="brand-header">
-        <div class="brand-badge">SEASON 01 · CYBER ROBOT LEAGUE</div>
-        <h1 data-i18n="title">NEON PICKLEBALL 3D</h1>
+    <section id="home" aria-label="Neon Pickleball 3D">
+      <div class="league">
+        <svg viewBox="0 0 62 36" fill="currentColor" aria-hidden="true">
+          <path d="M9 2h18l-5 7H4zm-3 12h12l-3 7H1zm4 12h7l5 7H6z"/>
+          <circle cx="39" cy="18" r="17"/>
+          <g fill="#041527"><circle cx="36" cy="8" r="3"/><circle cx="48" cy="13" r="3"/>
+            <circle cx="39" cy="19" r="3.5"/><circle cx="29" cy="22" r="3"/><circle cx="45" cy="28" r="3"/></g>
+        </svg>
+        <span>ROBOT LEAGUE</span>
+      </div>
+      <div class="home-content">
+        <div class="event-line"><i></i> HONG KONG &nbsp;/&nbsp; HARBOUR CUP</div>
+        <h1><img src="./assets/wordmark.svg" alt="NEON PICKLEBALL 3D"></h1>
+        <div class="home-actions">
+          <button id="quick-play" class="home-play" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2v20l16-10Z" fill="currentColor"/></svg>
+            <span data-i18n="quick">單人開打</span><b>»</b>
+          </button>
+          <button id="home-online" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg>
+            <span data-i18n="online">連線對戰</span><b>›</b>
+          </button>
+          <button id="home-setup" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h5m4 0h11M2 12h12m4 0h4M2 18h6m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg>
+            <span data-i18n="setup">自訂比賽</span><b>›</b>
+          </button>
+        </div>
+        <div id="match-summary" role="status">載入球場中…</div>
+      </div>
+      <div class="home-footer">
+        <button id="home-help" disabled><span>?</span> <strong data-i18n="guide">玩法指南</strong></button>
+        <span class="footer-rule"></span><span>HK &nbsp; / &nbsp; 01</span>
+      </div>
+    </section>
+    <div id="setup-panel" class="menu-card hidden">
+      <div class="modal-head">
+        <h2 data-i18n="setup">自訂比賽</h2>
+        <button class="pill-btn" id="back-home" data-i18n="backMenu">返回主選單</button>
       </div>
 
       <!-- Mode Selection: Classic vs Fever -->
       <div class="mode-row">
         <button type="button" class="mode-option" data-mode="classic">
-          <div class="mode-title">🎾 <span data-i18n="modeClassic">經典模式</span></div>
+          <div class="mode-title"><span data-i18n="modeClassic">經典模式</span></div>
           <div class="mode-desc" data-i18n="modeClassicDesc">純技巧對決・官方 USAP 球例・真實球路</div>
         </button>
         <button type="button" class="mode-option active" data-mode="fever">
-          <div class="mode-title">⚡ <span data-i18n="modeFever">技能對決模式</span></div>
+          <div class="mode-title"><span data-i18n="modeFever">技能對決模式</span></div>
           <div class="mode-desc" data-i18n="modeFeverDesc">官方規則 ＋ SKILL POWER 必殺技 ＋ 精準卸力反制</div>
         </button>
       </div>
 
       <!-- Format + Difficulty + Score Row -->
       <div class="settings-strip">
-        <div class="seg-group">
+        <div class="seg-group" id="format-switch">
           <button type="button" class="seg-btn active" data-format="1v1" data-i18n="format1v1">1v1 單打</button>
           <button type="button" class="seg-btn" data-format="2v2" data-i18n="format2v2">2v2 雙打</button>
         </div>
 
         <div class="seg-group">
           <span class="seg-label" data-i18n="selectCourt">霓虹球場主題</span>
-          <button type="button" class="seg-btn active" data-court="neon">🌃 賽博夜場</button>
-          <button type="button" class="seg-btn" data-court="sunset">🌅 蒸氣日落</button>
-          <button type="button" class="seg-btn" data-court="sunny">⚡ 未來白晝</button>
+          <button type="button" class="seg-btn active" data-court="neon" data-i18n="neon">🌃 賽博夜場</button>
+          <button type="button" class="seg-btn" data-court="sunset" data-i18n="sunset">🌅 蒸氣日落</button>
+          <button type="button" class="seg-btn" data-court="sunny" data-i18n="sunny">⚡ 未來白晝</button>
         </div>
 
         <div class="seg-group">
           <span class="seg-label" data-i18n="difficulty">AI 難度</span>
-          <button type="button" class="seg-btn" data-diff="easy">新手</button>
-          <button type="button" class="seg-btn active" data-diff="normal">進階</button>
-          <button type="button" class="seg-btn" data-diff="hard">大師</button>
+          <button type="button" class="seg-btn" data-diff="easy" data-i18n="easy">新手</button>
+          <button type="button" class="seg-btn active" data-diff="normal" data-i18n="normal">進階</button>
+          <button type="button" class="seg-btn" data-diff="hard" data-i18n="hard">大師</button>
         </div>
 
         <div class="seg-group">
@@ -138,7 +172,7 @@
         <div class="online-split">
           <button id="btn-create-room" type="button" class="btn-primary" data-i18n="createRoom">建立房間（做房主）</button>
           <div class="join-box">
-            <input id="join-code-input" type="text" maxlength="6" placeholder="輸入 4 位房號" />
+            <input id="join-code-input" type="text" maxlength="4" placeholder="輸入 4 位房號" />
             <button id="btn-join-room" type="button" class="btn-secondary" data-i18n="joinBtn">加入房間</button>
           </div>
         </div>
@@ -185,7 +219,7 @@
 
       <div class="scoreboard">
         <div class="team-score blue">
-          <span id="serve-dot-blue" class="serve-dot" title="Serving">🎾</span>
+          <span id="serve-dot-blue" class="serve-dot" title="Serving">●</span>
           <span id="label-blue-team" class="team-name" data-i18n="blueTeam">藍隊（你）</span>
           <span id="score-blue" class="score-num">0</span>
         </div>
@@ -196,7 +230,7 @@
         <div class="team-score red">
           <span id="score-red" class="score-num">0</span>
           <span id="label-red-team" class="team-name" data-i18n="redTeam">紅隊（對手）</span>
-          <span id="serve-dot-red" class="serve-dot hidden" title="Serving">🎾</span>
+          <span id="serve-dot-red" class="serve-dot hidden" title="Serving">●</span>
         </div>
       </div>
     </div>
@@ -226,14 +260,26 @@
       </div>
 
       <div class="mini-keys">
-        <span><b id="hud-kb-move">WASD</b> 移動＋落點</span>
-        <span><b id="hud-kb-drive">Space</b> 平抽／蓄力</span>
-        <span><b id="hud-kb-smash">L</b> 扣殺 💥</span>
-        <span><b id="hud-kb-spin">I</b> 旋轉 🌀</span>
-        <span><b id="hud-kb-dink">J</b> 輕吊／卸力</span>
-        <span><b id="hud-kb-lob">K</b> 挑高</span>
-        <span id="mini-key-skill"><b id="hud-kb-skill">E</b> 大招／瞬步</span>
+        <span><b id="hud-kb-move">WASD</b> <span data-i18n="keymove"></span></span>
+        <span><b id="hud-kb-drive">Space</b> <span data-i18n="keydrive"></span></span>
+        <span><b id="hud-kb-smash">L</b> <span data-i18n="keysmash"></span></span>
+        <span><b id="hud-kb-spin">I</b> <span data-i18n="keyspin"></span></span>
+        <span><b id="hud-kb-dink">J</b> <span data-i18n="keydink"></span></span>
+        <span><b id="hud-kb-lob">K</b> <span data-i18n="keylob"></span></span>
+        <span id="mini-key-skill"><b id="hud-kb-skill">E</b> <span data-i18n="keyskill"></span></span>
       </div>
+    </div>
+  </div>
+
+  <div id="touch-pad" class="hidden">
+    <div id="stick"><div></div></div>
+    <div class="shots">
+      <button data-action="spin" data-i18n="keyspin"></button>
+      <button data-action="lob" data-i18n="keylob"></button>
+      <button data-action="skill" data-i18n="keyskill"></button>
+      <button data-action="dink" data-i18n="keydink"></button>
+      <button data-action="smash" data-i18n="keysmash"></button>
+      <button data-action="drive" data-i18n="hit"></button>
     </div>
   </div>
 
@@ -244,32 +290,8 @@
         <h2 data-i18n="rulesTitle">📖 官方匹克球（Pickleball）完整規則</h2>
         <button id="btn-close-rules" type="button" class="pill-btn">✕</button>
       </div>
-      <div class="rules-grid">
-        <div class="rule-box">
-          <h4>🏟️ 場地尺寸（標準 20×44 呎）</h4>
-          <p>寬 6.10m × 長 13.42m、中央網高 34 吋（0.86m）；球網兩側延伸 7 呎（2.13m）為<strong>非截擊區（廚房 / Kitchen）</strong>，其餘分為左右發球區。</p>
-        </div>
-        <div class="rule-box">
-          <h4>🎾 發球規則（下手／拋球發球）</h4>
-          <p>企底線後方下手（腰部以下）斜對角發球至對方廚房區外之發球區；<strong>按 [Space] 下手發球、按 [J] 拋球彈地發球</strong>。發球擦網落入有效區仍算有效！</p>
-        </div>
-        <div class="rule-box">
-          <h4>2️⃣ 雙彈規則（Two-Bounce Rule）</h4>
-          <p>發球後，<strong>接發球方必須先彈地一次</strong>回擊（第 1 彈）；然後<strong>發球方亦必須先彈地一次</strong>回擊（第 2 彈）。完成兩次彈地後雙方先可凌空截擊！</p>
-        </div>
-        <div class="rule-box">
-          <h4>🚫 非截擊區（廚房）與動量規則</h4>
-          <p>可以喺唔截擊時企入廚房，但<strong>嚴禁踩線或喺廚房內凌空截擊</strong>；就算喺廚房外截擊，慣性踩入廚房亦算<strong>動量違規（Momentum Foul）</strong>！球彈地後則可合法入內擊球。</p>
-        </div>
-        <div class="rule-box">
-          <h4>🏆 計分系統（11 / 15 / 21 分・領先 2 分）</h4>
-          <p><strong>只有發球方可以得分</strong>。雙打報 3 個數字（如 <code>3-2-1</code>＝發球方-接球方-第 1/2 發球者），開局先發球方由第 2 發球者開始（<code>0-0-2</code>）。</p>
-        </div>
-        <div class="rule-box">
-          <h4>🚨 犯規與失分</h4>
-          <p>發球落入廚房或錯區、回球出界／下網／二次彈地、違反雙彈規則、廚房截擊或動量踩線、<strong>觸網（Net Touch）</strong>及<strong>越網擊球（Over-The-Net）</strong>均判犯規！</p>
-        </div>
-      </div>
+      <p id="first-serve" class="muted-note"></p>
+      <div class="rules-grid" id="guide-grid"></div>
       <div class="cta-row" style="margin-top:12px;margin-bottom:0;">
         <button id="btn-done-rules" type="button" class="btn-primary" data-i18n="closeBtn">完成關閉</button>
       </div>
@@ -315,6 +337,11 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js"></script>
+  <script type="module">
+    import('./js/main.js').catch(error => {
+      console.error(error);
+      document.getElementById('match-summary').textContent = '載入失敗，請檢查網絡及 WebGL 2 後重新整理。';
+    });
+  </script>
 </body>
 </html>

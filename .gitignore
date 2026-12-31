@@ -4,3 +4,6 @@ assets/models/samurai-warrior-character.glb
 assets/models/characters_preview.webp
 .DS_Store
 Thumbs.db
+
+node_modules/
+__pycache__/

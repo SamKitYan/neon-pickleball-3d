@@ -57,6 +57,52 @@ function createPlazaTexture(baseHexStr, gridGlowHex) {
   return tex;
 }
 
+// Print both ends of the floor in one texture for the two camera orientations.
+function createApronTexture(theme) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1664;
+  const ctx = canvas.getContext('2d');
+  const accent = '#' + theme.neonLineHex.toString(16).padStart(6, '0');
+  ctx.fillStyle = '#' + theme.apronColor.toString(16).padStart(6, '0');
+  ctx.fillRect(0, 0, 1024, 1664);
+  ctx.translate(512, 832);
+  for (let side = 0; side < 2; side++) {
+    ctx.rotate(Math.PI);
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.21;
+    ctx.fillRect(-480, -832, 3, 1664);
+    ctx.fillRect(-449, -832, 1, 1664);
+    ctx.save();
+    ctx.translate(-418, 400);
+    ctx.rotate(-Math.PI / 2);
+    ctx.font = 'italic 900 56px Arial, sans-serif';
+    ctx.fillText('HARBOUR CUP', 0, 48);
+    for (let i = 0; i < 4; i++) {
+      ctx.transform(1, 0, -0.32, 1, 0, 0);
+      ctx.fillRect(478 + i * 38, 7, 21, 41);
+      ctx.transform(1, 0, 0.32, 1, 0, 0);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 0.28;
+    ctx.textAlign = 'center';
+    ctx.font = 'italic 900 52px Arial, sans-serif';
+    ctx.fillText('H O N G   K O N G', 0, 635);
+    ctx.textAlign = 'left';
+    ctx.save();
+    ctx.transform(1, 0, -0.45, 1, 0, 0);
+    for (let i = -9; i < 19; i++) {
+      ctx.fillStyle = i < 7 ? accent : '#ff582c';
+      ctx.fillRect(i * 44 + 82, 710, 32, 130);
+    }
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 function createCourtSurfaceTexture(theme) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -158,7 +204,7 @@ function createBannerTexture(text, bg1, bg2, accent) {
   ctx.fillRect(0, 0, 512, 8);
   ctx.fillRect(0, 120, 512, 8);
 
-  ctx.font = '800 34px "Segoe UI", Arial, sans-serif';
+  ctx.font = 'italic 900 32px "Segoe UI", Arial, sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -195,6 +241,7 @@ function createBuildingTexture(windowHex) {
 export function buildStadium(scene, initialThemeId = 'neon') {
   const group = new THREE.Group();
   const theme = getCourtTheme(initialThemeId);
+  scene.fog = new THREE.Fog(theme.fogColor, 38, 98);
 
   // Calm Eye-Friendly Cyber Arena Lighting (zero harsh glare!)
   const hemi = new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, 0.56);
@@ -203,8 +250,8 @@ export function buildStadium(scene, initialThemeId = 'neon') {
   const sun = new THREE.DirectionalLight(theme.sunColor, theme.sunIntensity);
   sun.position.set(13, 22, 12);
   sun.castShadow = true;
-  sun.shadow.mapSize.width = 2048;
-  sun.shadow.mapSize.height = 2048;
+  const shadowSize = matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   sun.shadow.camera.near = 2;
   sun.shadow.camera.far = 52;
   const d = 16;
@@ -242,7 +289,7 @@ export function buildStadium(scene, initialThemeId = 'neon') {
   group.add(plaza);
 
   // Court Apron (matte dark slate -> zero harsh reflections)
-  const apronMat = new THREE.MeshStandardMaterial({ color: theme.apronColor, roughness: 0.78, metalness: 0.05 });
+  const apronMat = new THREE.MeshStandardMaterial({ map: createApronTexture(theme), roughness: 0.92, envMapIntensity: 0.18 });
   const apron = new THREE.Mesh(new THREE.BoxGeometry(COURT.APRON_W, 0.08, COURT.APRON_L), apronMat);
   apron.position.y = -0.04;
   apron.receiveShadow = true;
@@ -251,6 +298,7 @@ export function buildStadium(scene, initialThemeId = 'neon') {
   // Playing Court Base (rich dark matte finish -> zero glaring reflection, crisp ball visibility!)
   const courtMat = new THREE.MeshStandardMaterial({
     map: createCourtSurfaceTexture(theme),
+    envMapIntensity: 0.32,
     roughness: 0.84,
     metalness: 0.04,
   });
@@ -393,9 +441,9 @@ export function buildStadium(scene, initialThemeId = 'neon') {
   // Perimeter Cyber LED Boards + Glass Windscreens
   const wallH = 0.96;
   const banners = [
-    createBannerTexture('NEON PICKLEBALL LEAGUE', '#090d1f', '#172554', '#00f5ff'),
-    createBannerTexture('CYBER ARENA · 2099', '#1e1038', '#3b0764', '#ff2e97'),
-    createBannerTexture('ROBOT PRO CIRCUIT', '#090d1f', '#0f2942', '#ffe600'),
+    createBannerTexture('NEON  PICKLEBALL', '#071731', '#00465a', '#00f5ff'),
+    createBannerTexture('HONG KONG   /   01', '#4a211e', '#cd3917', '#ff5b26'),
+    createBannerTexture('HARBOUR CUP', '#051321', '#0c293d', '#deff37'),
   ];
 
   for (let i = -1; i <= 1; i++) {
@@ -426,11 +474,12 @@ export function buildStadium(scene, initialThemeId = 'neon') {
 
   // Modern Dark-Tech Grandstands with Neon LED Strip Canopies
   const ledStripMats = [];
+  const canopyPrint = createBannerTexture('///   R O B O T    L E A G U E    ///', '#041024', '#0c3650', '#ff5a32');
   function addGrandstand(x, z, rotY, width, tiers) {
     const g = new THREE.Group();
     const concrete = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.22 });
     const seatPlank = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.35 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
+    const roofMat = new THREE.MeshBasicMaterial({ map: canopyPrint });
 
     for (let t = 0; t < tiers; t++) {
       const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.62, 1.05), concrete);
@@ -458,7 +507,7 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(width + 0.8, 0.22, tiers * 1.15 + 1.2), roofMat);
     canopy.position.set(0, roofH + 0.1, backZ + (tiers * 1.0) / 2);
     canopy.rotation.x = 0.08;
-    g.add(canopy);
+    if (rotY !== 0) g.add(canopy);
 
     // Bright Glowing Neon Canopy Edge Strip!
     const ledMat = new THREE.MeshStandardMaterial({
@@ -469,7 +518,7 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     ledStripMats.push(ledMat);
     const led = new THREE.Mesh(new THREE.BoxGeometry(width + 0.4, 0.09, 0.14), ledMat);
     led.position.set(0, roofH - 0.05, 0.52);
-    g.add(led);
+    if (rotY !== 0) g.add(led);
 
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
@@ -908,7 +957,7 @@ export function buildStadium(scene, initialThemeId = 'neon') {
   const boxL = COURT.HALF_L - COURT.KITCHEN_DEPTH - 0.12;
   const serviceBoxHighlight = new THREE.Mesh(
     new THREE.PlaneGeometry(boxW, boxL),
-    new THREE.MeshBasicMaterial({ color: 0x00ffaa, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xdfff36, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
   );
   serviceBoxHighlight.rotation.x = -Math.PI / 2;
   serviceBoxHighlight.position.set(0, 0.022, 0);
@@ -1266,11 +1315,13 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     neonKitchenMat.color.setHex(t.neonKitchenHex);
     neonKitchenMat.emissive.setHex(t.neonKitchenHex);
     neonKitchenHaloMat.color.setHex(t.neonKitchenHex);
+    for (const barrier of Object.values(kitchenBarriers)) barrier.mat.color.setHex(t.neonKitchenHex);
     netTapeMat.color.setHex(t.neonNetHex);
     netTapeMat.emissive.setHex(t.neonNetHex);
 
     waterMat.color.setHex(t.waterColor);
-    apronMat.color.setHex(t.apronColor);
+    apronMat.map.dispose();
+    apronMat.map = createApronTexture(t);
     sun.color.setHex(t.sunColor);
     sun.intensity = t.sunIntensity;
     hemi.color.setHex(t.hemiSky);
@@ -1347,7 +1398,7 @@ export function buildStadium(scene, initialThemeId = 'neon') {
         br.mat.opacity = (1 - p) * 0.85;
       }
       if (serviceBoxHighlight.visible) {
-        serviceBoxHighlight.material.opacity = 0.16 + Math.sin(time * 5) * 0.06;
+        serviceBoxHighlight.material.opacity = 0.28 + Math.sin(time * 4) * 0.045;
       }
       if (iceZone.visible) {
         iceFloor.rotation.z += dt * 0.45;

@@ -12,6 +12,7 @@ function lerpAngle(current, target, t) {
 
 const gltfLoader = new GLTFLoader();
 const modelCache = new Map();
+const sharedGeometry = new WeakSet();
 const loadingPromises = new Map();
 
 export function preloadAllCharacters() {
@@ -30,6 +31,7 @@ export function loadCharacterModel(url) {
     .then((gltf) => {
       gltf.scene.traverse((obj) => {
         if (obj.isMesh) {
+          sharedGeometry.add(obj.geometry);
           obj.castShadow = true;
           obj.receiveShadow = true;
         }
@@ -825,10 +827,25 @@ export class PlayerAvatar {
     this.baseRingColor = ringColor;
   }
 
+  dispose() {
+    this.disposed = true;
+    this.mixer?.stopAllAction();
+    const owned = new Set();
+    this.group.traverse(obj => {
+      if (obj.geometry && !sharedGeometry.has(obj.geometry)) owned.add(obj.geometry);
+      if (obj.skeleton) owned.add(obj.skeleton);
+      if (obj.material) {
+        for (const material of [obj.material].flat()) owned.add(material);
+      }
+    });
+    // The model and paddle caches own their textures across rematches.
+    for (const resource of owned) resource.dispose();
+  }
+
   _mountRobotGLB() {
     const c = this.charConfig;
     loadCharacterModel(c.modelUrl).then((gltf) => {
-      if (!gltf) return;
+      if (!gltf || this.disposed) return;
 
       const clone = SkeletonUtils.clone(gltf.scene);
       const scale = c.modelScale || 1.05;

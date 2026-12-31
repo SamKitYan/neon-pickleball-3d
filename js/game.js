@@ -6,7 +6,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CHARACTERS, COURT, I18N, PHYSICS, DEFAULT_KEYBINDS, loadKeybinds, saveKeybinds, getCharacter } from './config.js';
+import { CHARACTERS, COURT, I18N, PHYSICS, DEFAULT_KEYBINDS, loadKeybinds, saveKeybinds, getCharacter, formatKeyCode } from './config.js';
 import { sound } from './audio.js';
 import { buildStadium } from './court.js';
 import { PlayerAvatar, preloadAllCharacters } from './characters.js';
@@ -35,8 +35,10 @@ export class PickleballGame {
     };
     this.keybinds = loadKeybinds();
 
+    this.touch = matchMedia('(pointer: coarse)').matches;
+    this.stick = { x: 0, z: 0 };
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(0x8ad8ff, 34, 82);
+    this.scene.environmentIntensity = 0.48;
 
     this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 150);
     this.camera.position.set(0, 10.6, 15.8);
@@ -44,7 +46,8 @@ export class PickleballGame {
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Bound the number of pixels processed by the full-screen passes.
+    this.renderer.setPixelRatio(this._pixelRatio());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -59,16 +62,18 @@ export class PickleballGame {
     preloadAllCharacters();
 
     this.stadium = buildStadium(this.scene, this.config.courtTheme);
+    this.activeTheme = this.config.courtTheme;
 
     // Balanced Selective Neon Bloom (crisp vibrant neon lines & arches, comfortable matte floor!)
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.25, // vibrant yet eye-friendly neon bloom
+      0.16, // vibrant yet eye-friendly neon bloom
       0.32, // balanced glow spread
       0.86  // selective threshold -> neon lines, arches & cores glow crisply
     );
+    this.bloomPass.enabled = !this.touch;
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
     this.ball = new Pickleball(this.scene);
@@ -123,13 +128,28 @@ export class PickleballGame {
     this.clockTime = 0;
     this.lastFrame = performance.now();
 
+    this._fitCamera();
     this._bindEvents();
     this._bindNetworkCallbacks();
     this._animate();
   }
 
   t(key) {
-    return (I18N[this.lang] && I18N[this.lang][key]) || I18N.en[key] || key;
+    const text = I18N[this.lang]?.[key] || I18N.en[key] || key;
+    return text.replace('{drive}', this.touch ? I18N[this.lang].hit : formatKeyCode(this.keybinds.drive));
+  }
+
+  _pixelRatio() {
+    const budget = this.touch ? 1152000 : 2560000;
+    return Math.min(devicePixelRatio, 2, Math.sqrt(budget / (innerWidth * innerHeight)));
+  }
+
+  _fitCamera() {
+    const aspect = innerWidth / innerHeight;
+    this.camera.aspect = aspect;
+    // Fit the baseline on narrow phones, leaving room below it for controls.
+    this.camera.fov = 2 * Math.atan(Math.max(0.4663, 0.33 / aspect)) * 180 / Math.PI;
+    this.camera.updateProjectionMatrix();
   }
 
   setLang(lang) {
@@ -139,7 +159,10 @@ export class PickleballGame {
 
   setCourtTheme(themeId) {
     this.config.courtTheme = themeId;
-    this.stadium.applyTheme(themeId);
+    if (this.activeTheme !== themeId) {
+      this.stadium.applyTheme(themeId);
+      this.activeTheme = themeId;
+    }
   }
 
   setKeybind(action, code) {
@@ -163,74 +186,88 @@ export class PickleballGame {
 
   _bindEvents() {
     window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
-      this.camera.updateProjectionMatrix();
+      this._fitCamera();
+      const ratio = this._pixelRatio();
+      this.renderer.setPixelRatio(ratio);
+      this.composer.setPixelRatio(ratio);
       this.renderer.setSize(window.innerWidth, window.innerHeight);
-      if (this.composer) {
-        this.composer.setSize(window.innerWidth, window.innerHeight);
-      }
+      this.composer.setSize(innerWidth, innerHeight);
     });
 
+    window.addEventListener('blur', () => {
+      this.clearInput();
+      if (!this.config.isOnline && this.state.phase !== 'paused') this.togglePause();
+    });
     window.addEventListener('keydown', (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-      if (this.ui.isKeybindModalOpen?.()) return; // Let Keybinding modal capture keys cleanly!
-      const code = e.code;
-      const kb = this.keybinds;
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', kb.drive].includes(code)) {
-        e.preventDefault();
-      }
-      sound.init();
-
-      if (code === 'Escape' && (this.state.phase === 'rally' || this.state.phase === 'serve' || this.state.phase === 'paused')) {
-        if (!this.config.isOnline) this.togglePause();
+      if (e.target.matches?.('input,textarea') || this.ui.isKeybindModalOpen()) return;
+      if (e.code === 'Escape') {
+        if (!e.repeat && !this.config.isOnline) this.togglePause();
         return;
       }
-
-      if (!this.keys.has(code)) {
-        this.keys.add(code);
-        const allBound = Object.values(kb);
-        if (code === kb.drive) {
-          this.spaceHeld = true;
-          this.spaceHoldTime = 0;
-          if (this.state.phase === 'serve') {
-            this.pendingActions.swingDrive = true;
-          }
-        } else if (code === kb.smash || (code === 'KeyF' && !allBound.includes('KeyF'))) {
-          this.pendingActions.swingSmash = true;
-        } else if (code === kb.spin || (code === 'KeyC' && !allBound.includes('KeyC'))) {
-          this.pendingActions.swingSpin = true;
-        } else if (code === kb.dink || ((code === 'ShiftLeft' || code === 'ShiftRight') && !allBound.includes(code))) {
-          this.pendingActions.swingDink = true;
-        } else if (code === kb.lob || (code === 'KeyQ' && !allBound.includes('KeyQ'))) {
-          this.pendingActions.swingLob = true;
-        } else if (code === kb.skill || (code === 'Enter' && !allBound.includes('Enter'))) {
-          this.pendingActions.triggerSkill = true;
-        }
-      }
+      if (!['serve', 'rally'].includes(this.state.phase)) return;
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter',
+        ...Object.values(this.keybinds)].includes(e.code)) e.preventDefault();
+      if (!e.repeat) this.pressKey(e.code);
     });
+    window.addEventListener('keyup', (e) => this.releaseKey(e.code));
+  }
 
-    window.addEventListener('keyup', (e) => {
-      const code = e.code;
-      this.keys.delete(code);
-      if (code === this.keybinds.drive && this.spaceHeld) {
-        if (this.state.phase === 'rally') {
-          if (this.spaceHoldTime > 0.16) {
-            this.pendingActions.releaseCharge = true;
-            this.pendingActions.chargeLevel = Math.min(1, this.spaceHoldTime / PHYSICS.CHARGE_TIME_MAX);
-          } else {
-            this.pendingActions.swingDrive = true;
-          }
-        }
-        this.spaceHeld = false;
+  clearInput() {
+    this.keys.clear();
+    this.spaceHeld = false;
+    this.spaceHoldTime = 0;
+    for (const key of Object.keys(this.pendingActions)) {
+      this.pendingActions[key] = key === 'chargeLevel' ? 0 : false;
+    }
+    this.stick.x = this.stick.z = 0;
+    this.ui.resetTouch?.();
+  }
+
+  pressKey(code) {
+    if (!['serve', 'rally'].includes(this.state.phase)) return;
+    const kb = this.keybinds;
+    if (!this.keys.has(code)) {
+      this.keys.add(code);
+      const allBound = Object.values(kb);
+      if (code === kb.drive) {
+        this.spaceHeld = true;
         this.spaceHoldTime = 0;
+        if (this.state.phase === 'serve') {
+          this.pendingActions.swingDrive = true;
+        }
+      } else if (code === kb.smash || (code === 'KeyF' && !allBound.includes('KeyF'))) {
+        this.pendingActions.swingSmash = true;
+      } else if (code === kb.spin || (code === 'KeyC' && !allBound.includes('KeyC'))) {
+        this.pendingActions.swingSpin = true;
+      } else if (code === kb.dink || ((code === 'ShiftLeft' || code === 'ShiftRight') && !allBound.includes(code))) {
+        this.pendingActions.swingDink = true;
+      } else if (code === kb.lob || (code === 'KeyQ' && !allBound.includes('KeyQ'))) {
+        this.pendingActions.swingLob = true;
+      } else if (code === kb.skill || (code === 'Enter' && !allBound.includes('Enter'))) {
+        this.pendingActions.triggerSkill = true;
       }
-    });
+    }
+  }
+
+  releaseKey(code) {
+    this.keys.delete(code);
+    if (code === this.keybinds.drive && this.spaceHeld) {
+      if (this.state.phase === 'rally') {
+        if (this.spaceHoldTime > 0.16) {
+          this.pendingActions.releaseCharge = true;
+          this.pendingActions.chargeLevel = Math.min(1, this.spaceHoldTime / PHYSICS.CHARGE_TIME_MAX);
+        } else {
+          this.pendingActions.swingDrive = true;
+        }
+      }
+      this.spaceHeld = false;
+      this.spaceHoldTime = 0;
+    }
   }
 
   _bindNetworkCallbacks() {
     this.net.onMatchStart = (cfg) => {
       this.config = { ...this.config, ...cfg, isOnline: true };
-      if (cfg.courtTheme) this.stadium.applyTheme(cfg.courtTheme);
       this.localSlot = this.net.mySlot;
       this.startMatch(cfg.roster);
     };
@@ -249,14 +286,16 @@ export class PickleballGame {
   _clearPlayers() {
     for (const p of this.players) {
       this.scene.remove(p.group);
+      p.dispose();
     }
     this.players = [];
   }
 
   startMatch(onlineRoster = null) {
     this._clearPlayers();
+    this.net.guestInputs.clear();
     this.ai.setDifficulty(this.config.difficulty);
-    this.stadium.applyTheme(this.config.courtTheme);
+    this.setCourtTheme(this.config.courtTheme);
 
     this.state.mode = this.config.mode;
     this.state.scoreBlue = 0;
@@ -342,7 +381,9 @@ export class PickleballGame {
       this.localSlot = 0;
     }
 
+    this.clearInput();
     this._resetPositionsForServe();
+    this._updateCamera(1);
     this.ui.showHUD(this.config, this.players[this.localSlot]);
     this._syncScoreboardUI();
     this.ui.updateFever(0, this.players[this.localSlot].charConfig);
@@ -372,6 +413,8 @@ export class PickleballGame {
     this.state.voltBuffTimer = 0;
     this.state.voltZoneTimer = 0;
     this.stadium.voltZone.visible = false;
+    this.state.iceZoneTimer = 0;
+    this.stadium.iceZone.visible = false;
     this.state.kitchenUnlocked = { blue: false, red: false };
     this.stadium.setKitchenUnlockedVisual('blue', false);
     this.stadium.setKitchenUnlockedVisual('red', false);
@@ -401,7 +444,7 @@ export class PickleballGame {
       serverSignX = (isEven ? 1 : -1) * serverSide;
       server.courtSide = isEven ? 'right' : 'left';
     }
-    this.state.targetServeSignX = -serverSignX;
+    this._highlightServeBox();
 
     for (const p of this.players) {
       const side = p.team === 'blue' ? 1 : -1;
@@ -443,23 +486,30 @@ export class PickleballGame {
     this.stadium.targetRing.visible = false;
     this.stadium.targetRing.userData.baseScale = 1.0;
 
+    this.refreshServePrompt();
+    this._syncScoreboardUI();
+  }
+
+  _highlightServeBox() {
+    const serverSide = this.state.servingTeam === 'blue' ? 1 : -1;
+    this.state.targetServeSignX = this.state.serveFromRight ? -serverSide : serverSide;
     // Illuminate official diagonal target service box!
     const targetSideZ = -serverSide;
     const boxCenterX = this.state.targetServeSignX * (COURT.HALF_W / 2);
     const boxCenterZ = targetSideZ * (COURT.KITCHEN_DEPTH + (COURT.HALF_L - COURT.KITCHEN_DEPTH) / 2);
     this.stadium.serviceBoxHighlight.position.set(boxCenterX, 0.022, boxCenterZ);
     this.stadium.serviceBoxHighlight.visible = true;
+  }
 
-    const isLocalServer = server.slotId === this.localSlot;
-    if (isLocalServer) {
-      this.ui.setServePrompt(this.state.serveFromRight ? this.t('serveHintRight') : this.t('serveHintLeft'));
-    } else {
-      this.ui.setServePrompt(this.t('waitingServe'));
-    }
-    this._syncScoreboardUI();
+  refreshServePrompt() {
+    if (this.state.phase !== 'serve' && !(this.state.phase === 'paused' && this._prevPhase === 'serve')) return;
+    this.ui.setServePrompt(this.state.serverSlot === this.localSlot
+      ? this.t(this.state.serveFromRight ? 'serveHintRight' : 'serveHintLeft')
+      : this.t('waitingServe'));
   }
 
   togglePause() {
+    this.clearInput();
     if (this.state.phase === 'paused') {
       this.state.phase = this._prevPhase || 'rally';
       this.ui.setPaused(false);
@@ -471,6 +521,7 @@ export class PickleballGame {
   }
 
   returnToMenu() {
+    this.clearInput();
     this.net.disconnect();
     this.config.isOnline = false;
     this._clearPlayers();
@@ -491,8 +542,8 @@ export class PickleballGame {
     const localPlayer = this.players[this.localSlot];
     const flip = localPlayer && localPlayer.team === 'red' ? -1 : 1;
 
-    let mx = 0;
-    let mz = 0;
+    let mx = this.stick.x;
+    let mz = this.stick.z;
     const kb = this.keybinds;
     const allBound = Object.values(kb);
     if (this.keys.has(kb.moveLeft) || (this.keys.has('ArrowLeft') && !allBound.includes('ArrowLeft'))) mx -= 1;
@@ -610,7 +661,7 @@ export class PickleballGame {
     }
     if (player.volleyMomentumTimer > 0) player.volleyMomentumTimer -= dt;
 
-    if (this.state.iceZoneTimer > 0 && this.state.iceZoneTeam !== player.team) {
+    if (player.overdriveTimer <= 0 && this.state.iceZoneTimer > 0 && this.state.iceZoneTeam !== player.team) {
       const distIce = Math.hypot(player.x - this.state.iceZonePos.x, player.z - this.state.iceZonePos.z);
       if (distIce < 2.75) {
         player.slowTimer = Math.max(player.slowTimer, 0.75);
@@ -1388,7 +1439,7 @@ export class PickleballGame {
         }
       }
     } else if (bounceCount >= 2) {
-      const winner = bounceSide === 'blue' ? 'red' : 'blue';
+      const winner = this.ball.lastHitTeam;
       this._resolveRallyOutcome(winner, 'doubleBounce');
     }
   }
@@ -1402,6 +1453,7 @@ export class PickleballGame {
   // OFFICIAL USAP PICKLEBALL SIDE-OUT SCORING + TRUE 2v2 PARTNER SWITCHING!
   _resolveRallyOutcome(rallyWinner, reasonKey) {
     if (this.state.phase !== 'rally') return;
+    this.clearInput();
     this.state.phase = 'point_end';
     this.state.pointEndTimer = 1.85;
     this.state.cheerTimer = 1.5;
@@ -1501,6 +1553,7 @@ export class PickleballGame {
       this.ui.updateScore(ev.scoreBlue, ev.scoreRed, this.config.winScore, ev.servingTeam, ev.serverNumber);
     }
     if (ev.kind === 'match_end') {
+      this.clearInput();
       this.state.phase = 'match_end';
       const localTeam = this.players[this.localSlot]?.team || 'blue';
       const didLocalWin = ev.winner === localTeam;
@@ -1555,6 +1608,7 @@ export class PickleballGame {
   }
 
   _applyGuestSnapshot(snap) {
+    if (this.state.phase !== snap.phase && snap.phase !== 'rally') this.clearInput();
     this.state.phase = snap.phase;
     this.state.scoreBlue = snap.sb;
     this.state.scoreRed = snap.sr;
@@ -1648,11 +1702,9 @@ export class PickleballGame {
     });
 
     if (snap.phase === 'serve') {
-      this.ui.setServePrompt(
-        snap.srv === this.localSlot
-          ? snap.sfr ? this.t('serveHintRight') : this.t('serveHintLeft')
-          : this.t('waitingServe')
-      );
+      this.state.serveFromRight = snap.sfr;
+      this._highlightServeBox();
+      this.refreshServePrompt();
     } else {
       this.ui.setServePrompt('');
       this.stadium.serviceBoxHighlight.visible = false;
@@ -1660,14 +1712,6 @@ export class PickleballGame {
   }
 
   _updateCamera(dt) {
-    if (this.state.phase === 'menu') {
-      const ang = this.clockTime * 0.16;
-      this.stadium.setFarStandVisible?.(Math.cos(ang) > -0.35);
-      this.camera.position.set(Math.sin(ang) * 16.5, 9.6, Math.cos(ang) * 16.5);
-      this.camera.lookAt(0, 1.0, 0);
-      return;
-    }
-
     const localPlayer = this.players[this.localSlot] || this.players[0];
     const side = localPlayer && localPlayer.team === 'red' ? -1 : 1;
     this.stadium.setFarStandVisible?.(side > 0);
@@ -1675,8 +1719,8 @@ export class PickleballGame {
     const trackX = localPlayer ? localPlayer.x * 0.24 : 0;
     const extraBack = localPlayer ? Math.max(0, Math.abs(localPlayer.z) - 6.4) * 0.65 : 0;
     const targetX = trackX;
-    const targetY = 10.6 + extraBack * 0.35;
-    const targetZ = side * (15.8 + extraBack);
+    const targetY = 12 + extraBack * 0.45;
+    const targetZ = side * (13.4 + extraBack);
 
     this.camera.position.x += (targetX - this.camera.position.x) * Math.min(1, dt * 6);
     this.camera.position.y += (targetY - this.camera.position.y) * Math.min(1, dt * 6);
@@ -1692,7 +1736,7 @@ export class PickleballGame {
 
     this.camera.position.x += shakeX;
     this.camera.position.y += shakeY;
-    this.camera.lookAt(trackX * 0.35, 0.4, -side * 0.55);
+    this.camera.lookAt(trackX * 0.35, 0.4, side * 0.55);
   }
 
   _updateLandingTarget(localInput = null) {
@@ -1766,11 +1810,6 @@ export class PickleballGame {
     const dt = Math.min(0.05, rawDt);
     this.clockTime += dt;
 
-    if (this.state.phase === 'menu' || this.state.phase === 'paused') {
-      this.stadium.update(dt, this.clockTime, 0);
-      this._updateCamera(dt);
-      return;
-    }
 
     if (this.state.cheerTimer > 0) this.state.cheerTimer -= dt;
     this.stadium.update(dt, this.clockTime, this.state.cheerTimer);
@@ -1832,7 +1871,7 @@ export class PickleballGame {
       let input;
       if (p.slotId === this.localSlot) {
         input = localInput;
-      } else if (p.isHuman && this.config.isOnline && this.net.isHost) {
+      } else if (p.isHuman && this.config.isOnline && this.net.isHost && this.net.roster.some(r => r.slot === p.slotId)) {
         input = this.net.consumeGuestInput(p.slotId);
       } else {
         input = this.ai.computeInput(p, this.players, this.ball, this.state, playerDt);
@@ -1893,6 +1932,8 @@ export class PickleballGame {
     const dt = (now - this.lastFrame) / 1000;
     this.lastFrame = now;
 
+    // Static overlays need neither simulation nor a post-processing pass.
+    if (['menu', 'paused', 'match_end'].includes(this.state.phase)) return;
     this._stepSimulation(dt);
     if (this.composer) {
       this.composer.render();

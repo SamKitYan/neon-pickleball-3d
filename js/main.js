@@ -1,6 +1,7 @@
 // UI Controller & Entry Point for Pickleball Fever 3D (Redesigned Athlete Archetype Cards + Skill Picker)
 import { PLAYSTYLES, SKILLS, ARMOR_COLORS, PADDLE_COLORS, I18N, formatKeyCode, getCharacter } from './config.js';
 import { getPortraitFallbackSVG, getPortraitDataUrl, renderAllRobotPortraits, renderCustomRobotPortrait } from './portraits.js';
+import { bindTouch } from './touch.js';
 import { sound } from './audio.js';
 import { PickleballGame } from './game.js';
 
@@ -40,23 +41,24 @@ class GameUI {
 
   bindGame(game) {
     this.game = game;
-    this._renderCharacterCards();
-    this._renderCustomStrip();
-    this._renderSkillPicker();
     this._bindMenuControls();
     this._bindKeybindControls();
     this._bindOnlineControls();
     this.refreshLanguage('zh');
     this._applyHintsState();
-    this.refreshKeybindLabels();
 
-    // Render crisp real 3D studio bust portraits directly from our .GLB robots and fade them into the Hero Cards!
-    renderAllRobotPortraits((charId, dataUrl) => {
-      const slot = document.querySelector(`.hero-portrait-stage[data-char-id="${charId}"]`);
-      if (slot) {
-        slot.innerHTML = `<img src="${dataUrl}" alt="${charId}" class="portrait-3d-img loaded" />`;
-      }
-    });
+    this.resetTouch = bindTouch(game);
+    for (const btn of document.querySelectorAll('#home button')) btn.disabled = false;
+    $('quick-play').onclick = () => $('btn-start-ai').click();
+    $('home-online').onclick = () => $('btn-open-online').click();
+    $('home-help').onclick = () => $('rules-btn').click();
+    $('home-setup').onclick = () => {
+      $('home').classList.add('hidden');
+      $('setup-panel').classList.remove('hidden');
+      $('setup-panel').scrollTop = 0;
+      this._loadPortraits();
+    };
+    $('back-home').onclick = () => this._showHome();
 
     const params = new URLSearchParams(window.location.search);
     const inviteCode = params.get('room');
@@ -66,12 +68,39 @@ class GameUI {
     }
   }
 
+  _loadPortraits() {
+    if (this.portraitsStarted) return;
+    this.portraitsStarted = true;
+    renderAllRobotPortraits((charId, dataUrl) => {
+      const slot = document.querySelector(`.hero-portrait-stage[data-char-id="${charId}"]`);
+      if (slot) {
+        slot.innerHTML = `<img src="${dataUrl}" alt="${charId}" class="portrait-3d-img loaded" />`;
+      }
+    });
+  }
+
+  _showHome() {
+    $('home').classList.remove('hidden');
+    $('setup-panel').classList.add('hidden');
+    this._updateSummary();
+  }
+
+  _updateSummary() {
+    const cfg = this.game.config;
+    $('match-summary').textContent = [
+      this.t(cfg.mode === 'classic' ? 'modeClassic' : 'modeFever'),
+      cfg.format.toUpperCase(), this.t(cfg.difficulty), cfg.winScore + (this.lang === 'zh' ? ' 分' : ' pts')
+    ].join('  ·  ');
+  }
+
   t(key) {
     return (I18N[this.lang] && I18N[this.lang][key]) || I18N.en[key] || key;
   }
 
   refreshLanguage(lang) {
     this.lang = lang;
+    document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+    this._updateSummary();
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const key = el.getAttribute('data-i18n');
       el.textContent = this.t(key);
@@ -86,13 +115,12 @@ class GameUI {
     this._renderCharacterCards();
     this._renderCustomStrip();
     this._renderSkillPicker();
-    this._renderKeybindsList();
     this.refreshKeybindLabels();
     if (this.game?.net?.connected && !$('online-modal').classList.contains('hidden')) {
       this._renderRoster(this.game.net.roster, this.game.net.roomCode, this.game.net.format);
     }
     if (this.game && !$('hud').classList.contains('hidden')) {
-      this._updateTeamLabels(this.game.players[this.game.localSlot]);
+      this.showHUD(this.game.config, this.game.players[this.game.localSlot]);
     }
   }
 
@@ -109,6 +137,22 @@ class GameUI {
       const el = $(id);
       if (el) el.textContent = txt;
     };
+    const guide = $('guide-grid');
+    guide.replaceChildren();
+    for (const [title, body] of this.t('guideItems')) {
+      const section = document.createElement('div');
+      section.className = 'rule-box';
+      const heading = document.createElement('h4');
+      const desc = document.createElement('p');
+      heading.textContent = title;
+      desc.textContent = body.replace(/\{(drive|dink|skill)\}/g, (_, action) =>
+        this.game.touch ? this.t(action === 'drive' ? 'hit' : 'key' + action) : formatKeyCode(kb[action]));
+      section.append(heading, desc);
+      guide.appendChild(section);
+    }
+    set('first-serve', this.game.touch ? this.t('touchHelp') :
+      moveLabel + ' ' + this.t('keyboardHelp') + '  [' + formatKeyCode(kb.drive) + '] ' + this.t('ctrlDrive'));
+    this.game.refreshServePrompt();
     // Menu footer keycaps
     set('menu-kb-move', moveLabel);
     set('menu-kb-drive', formatKeyCode(kb.drive));
@@ -155,6 +199,10 @@ class GameUI {
     $('settings-menu-btn')?.addEventListener('click', (e) => {
       e.stopPropagation();
       drop?.classList.toggle('hidden');
+      if (!drop.classList.contains('hidden')) {
+        this.game.clearInput();
+        if (!this.game.config.isOnline && ['serve', 'rally'].includes(this.game.state.phase)) this.game.togglePause();
+      }
     });
     document.addEventListener('click', (e) => {
       if (drop && !drop.classList.contains('hidden') && !e.target.closest('.global-tools')) {
@@ -189,13 +237,19 @@ class GameUI {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (!this.isKeybindModalOpen()) return;
-      if (!this.capturingAction) {
-        if (e.code === 'Escape') closeModal();
+      if (e.code === 'Escape' && !this.capturingAction) {
+        if (!drop.classList.contains('hidden')) drop.classList.add('hidden');
+        else if (!$('rules-modal').classList.contains('hidden')) closeRules();
+        else if (!$('keybinds-modal').classList.contains('hidden')) closeModal();
+        else if (!$('online-modal').classList.contains('hidden')) $('btn-close-online').click();
+        else if (!$('menu-overlay').classList.contains('hidden') && !$('setup-panel').classList.contains('hidden')) this._showHome();
+        else return;
+        e.stopImmediatePropagation();
         return;
       }
+      if (!this.capturingAction) return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       if (e.code === 'Escape') {
         this.capturingAction = null;
         this._renderKeybindsList();
@@ -401,12 +455,12 @@ class GameUI {
       });
     });
 
-    // Court theme live switcher (updates 3D stadium behind menu immediately!)
+    // Apply the court when play starts.
     document.querySelectorAll('[data-court]').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('[data-court]').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-        this.game.setCourtTheme(btn.getAttribute('data-court'));
+        this.game.config.courtTheme = btn.dataset.court;
       });
     });
 
@@ -443,6 +497,8 @@ class GameUI {
       $('online-lobby-view').classList.add('hidden');
       $('online-entry-view').classList.remove('hidden');
       $('online-modal').classList.add('hidden');
+      this._syncMenuOptions();
+      this._updateSummary();
     });
 
     $('lang-btn').addEventListener('click', () => {
@@ -605,8 +661,8 @@ class GameUI {
 
     $('btn-join-room').addEventListener('click', async () => {
       const code = $('join-code-input').value.trim().toUpperCase();
-      if (code.length < 4) {
-        $('online-error').textContent = 'Please enter a 4-letter room code.';
+      if (!/^[A-Z0-9]{4}$/.test(code)) {
+        $('online-error').textContent = this.t('roomCodePlaceholder');
         return;
       }
       $('online-error').textContent = '';
@@ -635,14 +691,17 @@ class GameUI {
       }
     });
 
-    $('btn-copy-invite').addEventListener('click', () => {
+    $('btn-copy-invite').addEventListener('click', async () => {
       const url = `${window.location.origin}${window.location.pathname}?room=${net.roomCode}`;
-      navigator.clipboard?.writeText(url).then(() => {
+      try {
+        await navigator.clipboard.writeText(url);
         $('btn-copy-invite').textContent = this.t('copied');
         setTimeout(() => {
           $('btn-copy-invite').textContent = this.t('copyLink');
         }, 1600);
-      });
+      } catch {
+        window.prompt(this.t('copyLink'), url);
+      }
     });
 
     $('btn-start-online').addEventListener('click', () => {
@@ -710,11 +769,12 @@ class GameUI {
           card.innerHTML = `
             <span class="slot-swatch" style="background:${armorSwatch};box-shadow:0 0 8px ${armorSwatch}"></span>
             <div class="slot-info">
-              <div class="slot-name">${entry.name}</div>
+              <div class="slot-name"></div>
               <div class="slot-meta">${charCfg.name[this.lang]} · ${charCfg.badge[this.lang]}</div>
             </div>
             <span class="badge">${entry.isHost ? this.t('hostBadge') : isMe ? this.t('youBadge') : 'ONLINE'}</span>
           `;
+          card.querySelector('.slot-name').textContent = entry.name;
           col.appendChild(card);
         } else {
           const btn = document.createElement('button');
@@ -750,7 +810,20 @@ class GameUI {
     }
   }
 
+  _syncMenuOptions() {
+    for (const [attr, key] of Object.entries({ format: 'format', court: 'courtTheme', mode: 'mode', score: 'winScore' })) {
+      document.querySelectorAll('[data-' + attr + ']').forEach(btn =>
+        btn.classList.toggle('active', btn.dataset[attr] === String(this.game.config[key])));
+    }
+    this._renderSkillPicker();
+  }
+
   showMenu() {
+    $('touch-pad').classList.add('hidden');
+    $('settings-dropdown').classList.add('hidden');
+    $('callout-banner').classList.add('hidden');
+    this._syncMenuOptions();
+    this._showHome();
     $('menu-overlay').classList.remove('hidden');
     $('hud').classList.add('hidden');
     $('pause-overlay').classList.add('hidden');
@@ -760,9 +833,12 @@ class GameUI {
   }
 
   showHUD(config, localPlayer) {
+    if (this.game.state.phase !== 'match_end') $('match-end-overlay').classList.add('hidden');
+    if (this.game.state.phase === 'serve') $('callout-banner').classList.add('hidden');
+    $('touch-pad').classList.toggle('hidden', !this.game.touch);
+    document.querySelector('[data-action="skill"]').classList.toggle('hidden', config.mode !== 'fever');
     $('menu-overlay').classList.add('hidden');
     $('online-modal').classList.add('hidden');
-    $('match-end-overlay').classList.add('hidden');
     $('hud').classList.remove('hidden');
 
     this._updateTeamLabels(localPlayer);
@@ -818,7 +894,9 @@ class GameUI {
 
     const ready = pct >= 100;
     panel.classList.toggle('ready', ready);
-    $('fever-ready-hint').textContent = ready ? this.t('feverReady') : this.t('feverCharge');
+    $('fever-ready-hint').textContent = ready
+      ? this.t('feverReady').replace('{skill}', this.game.touch ? this.t('keyskill') : formatKeyCode(this.game.keybinds.skill))
+      : this.t('feverCharge');
   }
 
   setServePrompt(text) {

@@ -140,6 +140,7 @@ export function renderAllRobotPortraits(onEachReady) {
 
     envTex.dispose();
     renderer.dispose();
+    renderer.forceContextLoss();
   })();
 
   return renderAllPromise;
@@ -212,5 +213,6 @@ export async function renderCustomRobotPortrait(charConfig) {
   });
   envTex.dispose();
   renderer.dispose();
+  renderer.forceContextLoss();
   return dataUrl;
 }
