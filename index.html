@@ -152,8 +152,23 @@
           </div>
           <button id="btn-copy-invite" type="button" class="pill-btn" data-i18n="copyLink">複製邀請連結</button>
         </div>
-        <div id="roster-list" class="roster-list"></div>
-        <button id="btn-start-online" type="button" class="btn-primary full-w" data-i18n="startOnline">開始連線比賽（空位由 AI 補齊）</button>
+
+        <div class="lobby-toolbar">
+          <div id="lobby-format-switch" class="seg-group lobby-format-switch">
+            <button type="button" class="seg-btn active" data-lobby-format="1v1" data-i18n="format1v1">1v1 單打</button>
+            <button type="button" class="seg-btn" data-lobby-format="2v2" data-i18n="format2v2">2v2 雙打</button>
+          </div>
+          <button id="btn-switch-team" type="button" class="pill-btn switch-team-btn" data-i18n="switchTeamBtn">⇄ 切換藍／紅隊</button>
+        </div>
+
+        <div id="roster-list" class="team-board"></div>
+
+        <p id="guest-wait-note" class="muted-note guest-wait hidden" data-i18n="waitingHostStart">已就緒！你可以自由換隊，等待房主按「開始連線比賽」...</p>
+
+        <div class="lobby-actions">
+          <button id="btn-start-online" type="button" class="btn-primary full-w" data-i18n="startOnline">開始連線比賽（空位由 AI 補齊）</button>
+          <button id="btn-leave-room" type="button" class="pill-btn leave-room-btn" data-i18n="leaveRoom">離開房間</button>
+        </div>
       </div>
 
       <div id="online-error" class="error-text"></div>
@@ -171,7 +186,7 @@
       <div class="scoreboard">
         <div class="team-score blue">
           <span id="serve-dot-blue" class="serve-dot" title="Serving">🎾</span>
-          <span class="team-name" data-i18n="blueTeam">藍隊（你）</span>
+          <span id="label-blue-team" class="team-name" data-i18n="blueTeam">藍隊（你）</span>
           <span id="score-blue" class="score-num">0</span>
         </div>
         <div class="score-sep">
@@ -180,7 +195,7 @@
         </div>
         <div class="team-score red">
           <span id="score-red" class="score-num">0</span>
-          <span class="team-name" data-i18n="redTeam">紅隊（對手）</span>
+          <span id="label-red-team" class="team-name" data-i18n="redTeam">紅隊（對手）</span>
           <span id="serve-dot-red" class="serve-dot hidden" title="Serving">🎾</span>
         </div>
       </div>

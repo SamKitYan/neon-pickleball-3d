@@ -474,9 +474,10 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
     group.add(g);
+    return g;
   }
 
-  addGrandstand(0, -COURT.APRON_L / 2 - 1.5, 0, 15.2, 5);
+  const farStand = addGrandstand(0, -COURT.APRON_L / 2 - 1.5, 0, 15.2, 5);
   addGrandstand(-COURT.APRON_W / 2 - 1.7, -1.0, Math.PI / 2, 16.5, 4);
   addGrandstand(COURT.APRON_W / 2 + 1.7, -1.0, -Math.PI / 2, 16.5, 4);
 
@@ -518,7 +519,8 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     group.add(vipBox, vipFrame);
   });
 
-  const crowdCount = 136;
+  const farCrowdCount = 60;
+  const sideCrowdCount = 72;
   const crowdGeo = new THREE.SphereGeometry(0.082, 6, 6);
   const crowdMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -526,7 +528,8 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     emissiveIntensity: 0.16,
     roughness: 0.45,
   });
-  const crowdInst = new THREE.InstancedMesh(crowdGeo, crowdMat, crowdCount);
+  const farCrowdInst = new THREE.InstancedMesh(crowdGeo, crowdMat, farCrowdCount);
+  const sideCrowdInst = new THREE.InstancedMesh(crowdGeo, crowdMat, sideCrowdCount);
   const crowdPalette = [
     new THREE.Color(0x38bdf8), // soft cyan
     new THREE.Color(0xf472b6), // soft rose
@@ -534,46 +537,52 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     new THREE.Color(0xa78bfa), // soft violet
     new THREE.Color(0x64748b), // calm slate
   ];
-  const crowdSeeds = [];
+  const farCrowdSeeds = [];
+  const sideCrowdSeeds = [];
   const dummy = new THREE.Object3D();
-  let cIdx = 0;
+  let fIdx = 0;
   // Far stand seats (organic subtle seat variation & bokeh colors)
-  for (let t = 0; t < 5 && cIdx < crowdCount; t++) {
-    for (let k = 0; k < 12 && cIdx < crowdCount; k++) {
-      const jitter = Math.sin(cIdx * 3.7) * 0.18;
+  for (let t = 0; t < 5 && fIdx < farCrowdCount; t++) {
+    for (let k = 0; k < 12 && fIdx < farCrowdCount; k++) {
+      const jitter = Math.sin(fIdx * 3.7) * 0.18;
       const px = -6.2 + k * 1.12 + ((t % 2) * 0.35) + jitter;
       const py = 1.02 + t * 0.62;
       const pz = -COURT.APRON_L / 2 - 1.5 - t * 1.0 + 0.14;
-      crowdSeeds.push({ x: px, y: py, z: pz, phase: cIdx * 0.47 });
+      farCrowdSeeds.push({ x: px, y: py, z: pz, phase: fIdx * 0.47 });
       dummy.position.set(px, py, pz);
       dummy.scale.set(1, 1.3, 1);
       dummy.updateMatrix();
-      crowdInst.setMatrixAt(cIdx, dummy.matrix);
-      crowdInst.setColorAt(cIdx, crowdPalette[(cIdx * 3 + t) % crowdPalette.length]);
-      cIdx++;
+      farCrowdInst.setMatrixAt(fIdx, dummy.matrix);
+      farCrowdInst.setColorAt(fIdx, crowdPalette[(fIdx * 3 + t) % crowdPalette.length]);
+      fIdx++;
     }
   }
+  farCrowdInst.instanceMatrix.needsUpdate = true;
+  if (farCrowdInst.instanceColor) farCrowdInst.instanceColor.needsUpdate = true;
+  group.add(farCrowdInst);
+
+  let sIdx = 0;
   // Left & Right stand seats
   for (const side of [-1, 1]) {
-    for (let t = 0; t < 4 && cIdx < crowdCount; t++) {
-      for (let k = 0; k < 9 && cIdx < crowdCount; k++) {
-        const jitter = Math.cos(cIdx * 2.9) * 0.22;
+    for (let t = 0; t < 4 && sIdx < sideCrowdCount; t++) {
+      for (let k = 0; k < 9 && sIdx < sideCrowdCount; k++) {
+        const jitter = Math.cos(sIdx * 2.9) * 0.22;
         const px = side * (COURT.APRON_W / 2 + 1.7 + t * 1.0 - 0.14);
         const py = 1.02 + t * 0.62;
         const pz = -7.8 + k * 1.72 + ((t % 2) * 0.4) + jitter;
-        crowdSeeds.push({ x: px, y: py, z: pz, phase: cIdx * 0.53 });
+        sideCrowdSeeds.push({ x: px, y: py, z: pz, phase: sIdx * 0.53 });
         dummy.position.set(px, py, pz);
         dummy.scale.set(1, 1.3, 1);
         dummy.updateMatrix();
-        crowdInst.setMatrixAt(cIdx, dummy.matrix);
-        crowdInst.setColorAt(cIdx, crowdPalette[(cIdx * 5 + t) % crowdPalette.length]);
-        cIdx++;
+        sideCrowdInst.setMatrixAt(sIdx, dummy.matrix);
+        sideCrowdInst.setColorAt(sIdx, crowdPalette[(sIdx * 5 + t) % crowdPalette.length]);
+        sIdx++;
       }
     }
   }
-  crowdInst.instanceMatrix.needsUpdate = true;
-  if (crowdInst.instanceColor) crowdInst.instanceColor.needsUpdate = true;
-  group.add(crowdInst);
+  sideCrowdInst.instanceMatrix.needsUpdate = true;
+  if (sideCrowdInst.instanceColor) sideCrowdInst.instanceColor.needsUpdate = true;
+  group.add(sideCrowdInst);
 
   // --- 3. LIVE 3D HOLOGRAPHIC JUMBOTRON SCOREBOARD BEHIND FAR STAND! ---
   const jumboCanvas = document.createElement('canvas');
@@ -1313,6 +1322,11 @@ export function buildStadium(scene, initialThemeId = 'neon') {
     updateJumbotron,
     flashKitchenBarrier,
     setKitchenUnlockedVisual,
+    setFarStandVisible(visible) {
+      farStand.visible = visible;
+      farCrowdInst.visible = visible;
+      jumboGroup.visible = visible;
+    },
     update(dt, time, cheerTimer = 0) {
       if (targetGroup.visible) {
         const baseScale = targetGroup.userData.baseScale || 1.0;
@@ -1403,15 +1417,24 @@ export function buildStadium(scene, initialThemeId = 'neon') {
 
       // Subtle living crowd cheer wave when a point is scored
       if (cheerTimer > 0) {
-        for (let i = 0; i < crowdSeeds.length; i++) {
-          const s = crowdSeeds[i];
+        for (let i = 0; i < farCrowdSeeds.length; i++) {
+          const s = farCrowdSeeds[i];
           const hop = Math.abs(Math.sin(time * 10 + s.phase)) * 0.24;
           dummy.position.set(s.x, s.y + hop, s.z);
           dummy.scale.set(1, 1.25 + hop * 0.4, 1);
           dummy.updateMatrix();
-          crowdInst.setMatrixAt(i, dummy.matrix);
+          farCrowdInst.setMatrixAt(i, dummy.matrix);
         }
-        crowdInst.instanceMatrix.needsUpdate = true;
+        farCrowdInst.instanceMatrix.needsUpdate = true;
+        for (let i = 0; i < sideCrowdSeeds.length; i++) {
+          const s = sideCrowdSeeds[i];
+          const hop = Math.abs(Math.sin(time * 10 + s.phase)) * 0.24;
+          dummy.position.set(s.x, s.y + hop, s.z);
+          dummy.scale.set(1, 1.25 + hop * 0.4, 1);
+          dummy.updateMatrix();
+          sideCrowdInst.setMatrixAt(i, dummy.matrix);
+        }
+        sideCrowdInst.instanceMatrix.needsUpdate = true;
       }
 
       // Kitchen holographic entry barrier feedback

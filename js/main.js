@@ -88,6 +88,12 @@ class GameUI {
     this._renderSkillPicker();
     this._renderKeybindsList();
     this.refreshKeybindLabels();
+    if (this.game?.net?.connected && !$('online-modal').classList.contains('hidden')) {
+      this._renderRoster(this.game.net.roster, this.game.net.roomCode, this.game.net.format);
+    }
+    if (this.game && !$('hud').classList.contains('hidden')) {
+      this._updateTeamLabels(this.game.players[this.game.localSlot]);
+    }
   }
 
   _applyHintsState() {
@@ -475,9 +481,12 @@ class GameUI {
     $('btn-play-again').addEventListener('click', () => {
       $('match-end-overlay').classList.add('hidden');
       if (this.game.config.isOnline && this.game.net.isHost) {
+        this.game.config.format = this.game.net.format;
+        this.game.localSlot = this.game.net.mySlot;
         this.game.net.broadcastStart({
           mode: this.game.config.mode,
-          format: this.game.config.format,
+          format: this.game.net.format,
+          courtTheme: this.game.config.courtTheme,
           winScore: this.game.config.winScore,
           roster: this.game.net.roster,
         });
@@ -493,14 +502,80 @@ class GameUI {
     });
   }
 
+  _syncMenuFormatUI(format) {
+    document.querySelectorAll('#format-switch [data-format]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.format === format);
+    });
+  }
+
+  _updateTeamLabels(localPlayer) {
+    const blueLbl = $('label-blue-team');
+    const redLbl = $('label-red-team');
+    if (!blueLbl || !redLbl) return;
+    if (localPlayer && localPlayer.team === 'red') {
+      blueLbl.textContent = this.t('blueTeamRival');
+      redLbl.textContent = this.t('redTeamYou');
+    } else {
+      blueLbl.textContent = this.t('blueTeam');
+      redLbl.textContent = this.t('redTeam');
+    }
+  }
+
+  _resetOnlineModalView() {
+    $('online-lobby-view').classList.add('hidden');
+    $('online-entry-view').classList.remove('hidden');
+    $('guest-wait-note')?.classList.add('hidden');
+    $('online-error').textContent = '';
+  }
+
   _bindOnlineControls() {
     const net = this.game.net;
-    net.onRosterChange = (roster, code) => {
-      this._renderRoster(roster, code);
+    net.onRosterChange = (roster, code, format) => {
+      const activeFmt = format || net.format || this.game.config.format;
+      this.game.config.format = activeFmt;
+      this._syncMenuFormatUI(activeFmt);
+      this._renderRoster(roster, code, activeFmt);
     };
     net.onError = (msg) => {
-      $('online-error').textContent = msg;
+      $('online-error').textContent = this.t(msg) !== msg ? this.t(msg) : msg;
     };
+    net.onStatus = () => {
+      // Guest disconnected from host while in lobby or active match
+      if (!net.isHost) {
+        const msg = this.t('hostDisconnected');
+        this._resetOnlineModalView();
+        if (this.game.state.phase === 'menu') {
+          $('online-modal').classList.remove('hidden');
+          $('online-error').textContent = msg;
+        } else {
+          this.game.returnToMenu();
+          $('online-modal').classList.remove('hidden');
+          $('online-error').textContent = msg;
+        }
+      }
+    };
+
+    document.querySelectorAll('#lobby-format-switch [data-lobby-format]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!net.isHost) return;
+        const res = net.setLobbyFormat(btn.dataset.lobbyFormat);
+        if (!res.ok) {
+          $('online-error').textContent = this.t(res.reason);
+        } else {
+          $('online-error').textContent = '';
+        }
+      });
+    });
+
+    $('btn-switch-team')?.addEventListener('click', () => {
+      $('online-error').textContent = '';
+      net.requestSwitchTeam();
+    });
+
+    $('btn-leave-room')?.addEventListener('click', () => {
+      net.disconnect();
+      this._resetOnlineModalView();
+    });
 
     $('btn-create-room').addEventListener('click', async () => {
       $('online-error').textContent = '';
@@ -510,13 +585,17 @@ class GameUI {
           format: this.game.config.format,
           mode: this.game.config.mode,
           charId: this.game.config.charId,
+          playstyleId: this.game.config.playstyleId,
+          armorColorId: this.game.config.armorColorId,
+          paddleColorId: this.game.config.paddleColorId,
           skillId: this.game.config.skillId,
           playerName: this.lang === 'zh' ? '房主 (P1)' : 'Host (P1)',
         });
         $('online-entry-view').classList.add('hidden');
         $('online-lobby-view').classList.remove('hidden');
         $('btn-start-online').classList.remove('hidden');
-        this._renderRoster(net.roster, code);
+        $('guest-wait-note')?.classList.add('hidden');
+        this._renderRoster(net.roster, code, net.format);
       } catch (e) {
         $('online-error').textContent = e.message || String(e);
       } finally {
@@ -533,14 +612,22 @@ class GameUI {
       $('online-error').textContent = '';
       $('btn-join-room').disabled = true;
       try {
-        await net.joinRoom(code, {
+        const joined = await net.joinRoom(code, {
           charId: this.game.config.charId,
+          playstyleId: this.game.config.playstyleId,
+          armorColorId: this.game.config.armorColorId,
+          paddleColorId: this.game.config.paddleColorId,
           skillId: this.game.config.skillId,
           playerName: this.lang === 'zh' ? '好友玩家' : 'Friend',
         });
+        this.game.config.format = joined.format;
+        this.game.config.mode = joined.mode;
+        this._syncMenuFormatUI(joined.format);
         $('online-entry-view').classList.add('hidden');
         $('online-lobby-view').classList.remove('hidden');
         $('btn-start-online').classList.add('hidden');
+        $('guest-wait-note')?.classList.remove('hidden');
+        this._renderRoster(joined.roster, net.roomCode, joined.format);
       } catch (e) {
         $('online-error').textContent = e.message || String(e);
       } finally {
@@ -562,43 +649,104 @@ class GameUI {
       if (!net.isHost) return;
       const matchCfg = {
         mode: this.game.config.mode,
-        format: this.game.config.format,
+        format: net.format,
         courtTheme: this.game.config.courtTheme,
         winScore: this.game.config.winScore,
         roster: net.roster,
       };
+      this.game.config.format = net.format;
       this.game.config.isOnline = true;
-      this.game.localSlot = 0;
+      this.game.localSlot = net.mySlot;
       net.broadcastStart(matchCfg);
       $('online-modal').classList.add('hidden');
       this.game.startMatch(net.roster);
     });
   }
 
-  _renderRoster(roster, code) {
+  _renderRoster(roster, code, format = null) {
+    const net = this.game.net;
+    const activeFormat = format || net.format || this.game.config.format;
     $('display-room-code').textContent = code;
-    const maxSlots = this.game.config.format === '2v2' ? 4 : 2;
-    const list = $('roster-list');
-    list.innerHTML = '';
-    for (let s = 0; s < maxSlots; s++) {
-      const teamLabel = s % 2 === 0 ? 'BLUE' : 'RED';
-      const entry = roster.find((r) => r.slot === s);
-      const row = document.createElement('div');
-      row.className = `roster-row ${s % 2 === 0 ? 'blue' : 'red'}`;
-      if (entry) {
-        const isMe = entry.slot === this.game.net.mySlot;
-        row.innerHTML = `
-          <span class="team-pill">${teamLabel}</span>
-          <strong>${entry.name}</strong>
-          <span class="badge">${entry.isHost ? this.t('hostBadge') : isMe ? this.t('youBadge') : 'ONLINE'}</span>
-        `;
-      } else {
-        row.innerHTML = `
-          <span class="team-pill">${teamLabel}</span>
-          <span class="muted">${this.t('aiFill')}</span>
-        `;
+    const maxSlots = activeFormat === '2v2' ? 4 : 2;
+
+    // Sync in-lobby format toggle buttons (only Host may click)
+    document.querySelectorAll('#lobby-format-switch [data-lobby-format]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.lobbyFormat === activeFormat);
+      btn.disabled = !net.isHost;
+    });
+
+    const board = $('roster-list');
+    board.innerHTML = '';
+
+    const teams = [
+      { key: 'blue', title: this.t('blueTeamCol'), slots: maxSlots === 4 ? [0, 2] : [0] },
+      { key: 'red', title: this.t('redTeamCol'), slots: maxSlots === 4 ? [1, 3] : [1] },
+    ];
+
+    for (const team of teams) {
+      const col = document.createElement('div');
+      col.className = `team-col ${team.key}`;
+
+      const head = document.createElement('div');
+      head.className = 'team-col-head';
+      head.textContent = team.title;
+      col.appendChild(head);
+
+      for (const s of team.slots) {
+        const entry = roster.find((r) => r.slot === s);
+        if (entry) {
+          const isMe = entry.slot === net.mySlot;
+          const charCfg = getCharacter(entry.charId, entry.skillId, {
+            playstyleId: entry.playstyleId || entry.charId,
+            armorColorId: entry.armorColorId || null,
+            paddleColorId: entry.paddleColorId || null,
+          });
+          const armorSwatch = entry.armorColorId
+            ? ARMOR_COLORS.find((a) => a.id === entry.armorColorId)?.swatch || charCfg.themeColor
+            : charCfg.themeColor;
+
+          const card = document.createElement('div');
+          card.className = `slot-card occupied ${team.key}${isMe ? ' me' : ''}`;
+          card.innerHTML = `
+            <span class="slot-swatch" style="background:${armorSwatch};box-shadow:0 0 8px ${armorSwatch}"></span>
+            <div class="slot-info">
+              <div class="slot-name">${entry.name}</div>
+              <div class="slot-meta">${charCfg.name[this.lang]} · ${charCfg.badge[this.lang]}</div>
+            </div>
+            <span class="badge">${entry.isHost ? this.t('hostBadge') : isMe ? this.t('youBadge') : 'ONLINE'}</span>
+          `;
+          col.appendChild(card);
+        } else {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `slot-card open ${team.key}`;
+          btn.innerHTML = `
+            <span class="slot-plus">＋</span>
+            <div class="slot-info">
+              <div class="slot-name muted">${this.t('aiFill')}</div>
+              <div class="slot-meta">${this.t('clickToJoinSlot')}</div>
+            </div>
+          `;
+          btn.addEventListener('click', () => {
+            $('online-error').textContent = '';
+            net.requestMoveSlot(s);
+          });
+          col.appendChild(btn);
+        }
       }
-      list.appendChild(row);
+
+      board.appendChild(col);
+    }
+
+    // Enable quick switch button only when opposing team has at least one open slot
+    const switchBtn = $('btn-switch-team');
+    if (switchBtn) {
+      const oppSlots =
+        net.mySlot % 2 === 0
+          ? maxSlots === 4 ? [1, 3] : [1]
+          : maxSlots === 4 ? [0, 2] : [0];
+      const hasOppOpen = oppSlots.some((s) => !roster.some((r) => r.slot === s));
+      switchBtn.disabled = !hasOppOpen;
     }
   }
 
@@ -608,6 +756,7 @@ class GameUI {
     $('pause-overlay').classList.add('hidden');
     $('match-end-overlay').classList.add('hidden');
     $('online-modal').classList.add('hidden');
+    this._resetOnlineModalView();
   }
 
   showHUD(config, localPlayer) {
@@ -615,6 +764,8 @@ class GameUI {
     $('online-modal').classList.add('hidden');
     $('match-end-overlay').classList.add('hidden');
     $('hud').classList.remove('hidden');
+
+    this._updateTeamLabels(localPlayer);
 
     const modeBadge = $('hud-mode-badge');
     const styleBadge = localPlayer ? localPlayer.charConfig.badge[this.lang] : '';
@@ -725,6 +876,11 @@ class GameUI {
   showMatchEnd(didWin, blue, red) {
     $('match-end-title').textContent = didWin ? `🏆 ${this.t('victory')}` : `💥 ${this.t('defeat')}`;
     $('match-end-score').textContent = `${blue}  —  ${red}`;
+    const playAgainBtn = $('btn-play-again');
+    if (playAgainBtn) {
+      const isOnlineGuest = this.game?.config?.isOnline && !this.game?.net?.isHost;
+      playAgainBtn.classList.toggle('hidden', Boolean(isOnlineGuest));
+    }
     $('match-end-overlay').classList.remove('hidden');
   }
 }

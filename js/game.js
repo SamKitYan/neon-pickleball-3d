@@ -274,6 +274,8 @@ export class PickleballGame {
     this.stadium.iceZone.visible = false;
     this.state.voltZoneTimer = 0;
     this.stadium.voltZone.visible = false;
+    this.ball._clearMirageDecoys?.();
+    this.ball._clearVoltFlightArc?.();
     this.state.kitchenUnlocked = { blue: false, red: false };
     this.stadium.setKitchenUnlockedVisual('blue', false);
     this.stadium.setKitchenUnlockedVisual('red', false);
@@ -289,9 +291,10 @@ export class PickleballGame {
       let skillOverride = null;
       let isHuman = false;
       let label = team === 'blue' ? `AI Blue ${slot}` : `AI Red ${slot}`;
+      let entry = null;
 
       if (onlineRoster) {
-        const entry = onlineRoster.find((r) => r.slot === slot);
+        entry = onlineRoster.find((r) => r.slot === slot) || null;
         if (entry) {
           charId = entry.charId;
           skillOverride = entry.skillId || null;
@@ -311,14 +314,21 @@ export class PickleballGame {
         }
       }
 
-      const customOpts =
-        isHuman && (!onlineRoster || slot === this.localSlot)
+      const customOpts = onlineRoster
+        ? entry
           ? {
-              playstyleId: this.config.playstyleId,
-              armorColorId: this.config.armorColorId,
-              paddleColorId: this.config.paddleColorId,
+              playstyleId: entry.playstyleId || entry.charId,
+              armorColorId: entry.armorColorId || null,
+              paddleColorId: entry.paddleColorId || null,
             }
-          : null;
+          : null
+        : isHuman
+        ? {
+            playstyleId: this.config.playstyleId,
+            armorColorId: this.config.armorColorId,
+            paddleColorId: this.config.paddleColorId,
+          }
+        : null;
       const avatar = new PlayerAvatar(getCharacter(charId, skillOverride, customOpts), team, slot, isHuman, label);
       // Initial official doubles sides: slot 0/1 start on Right (Even), slot 2/3 start on Left (Odd)
       avatar.courtSide = slot < 2 ? 'right' : 'left';
@@ -326,7 +336,9 @@ export class PickleballGame {
       this.players.push(avatar);
     }
 
-    if (!this.config.isOnline) {
+    if (this.config.isOnline) {
+      this.localSlot = Math.max(0, Math.min(this.players.length - 1, this.net.mySlot));
+    } else {
       this.localSlot = 0;
     }
 
@@ -463,10 +475,13 @@ export class PickleballGame {
     this.config.isOnline = false;
     this._clearPlayers();
     this.ball.active = false;
+    this.ball._clearMirageDecoys?.();
+    this.ball._clearVoltFlightArc?.();
     this.ball.syncVisuals();
     this.stadium.targetRing.visible = false;
     this.stadium.serviceBoxHighlight.visible = false;
     this.stadium.iceZone.visible = false;
+    this.stadium.voltZone.visible = false;
     this.stadium.updateAimPreview(false);
     this.state.phase = 'menu';
     this.ui.showMenu();
@@ -1462,10 +1477,12 @@ export class PickleballGame {
     const maxS = Math.max(this.state.scoreBlue, this.state.scoreRed);
     const diff = Math.abs(this.state.scoreBlue - this.state.scoreRed);
     if (maxS >= this.config.winScore && diff >= PHYSICS.WIN_BY) {
-      this.state.phase = 'match_end';
-      const didLocalWin = rallyWinner === localTeam;
-      sound.playMatchEnd(didLocalWin);
-      this.ui.showMatchEnd(didLocalWin, this.state.scoreBlue, this.state.scoreRed);
+      this._emitEvent({
+        kind: 'match_end',
+        winner: rallyWinner,
+        scoreBlue: this.state.scoreBlue,
+        scoreRed: this.state.scoreRed,
+      });
     }
   }
 
@@ -1483,6 +1500,13 @@ export class PickleballGame {
     if (ev.kind === 'point') {
       this.ui.updateScore(ev.scoreBlue, ev.scoreRed, this.config.winScore, ev.servingTeam, ev.serverNumber);
     }
+    if (ev.kind === 'match_end') {
+      this.state.phase = 'match_end';
+      const localTeam = this.players[this.localSlot]?.team || 'blue';
+      const didLocalWin = ev.winner === localTeam;
+      sound.playMatchEnd(didLocalWin);
+      this.ui.showMatchEnd(didLocalWin, ev.scoreBlue, ev.scoreRed);
+    }
   }
 
   _buildSnapshot() {
@@ -1495,6 +1519,7 @@ export class PickleballGame {
       srv: this.state.serverSlot,
       sfr: this.state.serveFromRight,
       ice: this.state.iceZoneTimer > 0 ? this.state.iceZonePos : null,
+      vz: this.state.voltZoneTimer > 0 ? this.state.voltZonePos : null,
       b: {
         a: this.ball.active,
         x: +this.ball.pos.x.toFixed(3),
@@ -1504,6 +1529,10 @@ export class PickleballGame {
         vy: +this.ball.vel.y.toFixed(2),
         vz: +this.ball.vel.z.toFixed(2),
         sk: this.ball.skillTag,
+        sp: this.ball.spinType,
+        kd: this.ball.shotKind,
+        bo: this.ball.bouncesOnSide,
+        lt: this.ball.lastHitTeam,
         pu: this.ball.isPopUp,
         rh: this.ball.rallyHits,
       },
@@ -1514,6 +1543,7 @@ export class PickleballGame {
         vz: +p.vz.toFixed(2),
         f: +p.facing.toFixed(2),
         fv: Math.round(p.fever),
+        od: +p.overdriveTimer.toFixed(2),
         st: +p.swingTimer.toFixed(2),
         sy: p.swingType,
         ch: p.charging,
@@ -1538,33 +1568,77 @@ export class PickleballGame {
       snap.st,
       this.config.format === '2v2' ? snap.sn : null
     );
+    this.stadium.updateJumbotron(
+      snap.sb,
+      snap.sr,
+      snap.st,
+      this.config.format === '2v2' ? `2V2 · SERVER #${snap.sn}` : '1V1 CYBER SINGLES'
+    );
 
     if (snap.ice) {
-      this.stadium.iceZone.position.set(snap.ice.x, 0.03, snap.ice.z);
+      if (!this.stadium.iceZone.visible) {
+        this.stadium.triggerIceEruption(snap.ice.x, snap.ice.z);
+      } else {
+        this.stadium.iceZone.position.set(snap.ice.x, 0.03, snap.ice.z);
+      }
       this.stadium.iceZone.visible = true;
     } else {
       this.stadium.iceZone.visible = false;
+    }
+
+    if (snap.vz) {
+      this.stadium.voltZone.position.set(snap.vz.x, 0.032, snap.vz.z);
+      this.stadium.voltZone.visible = true;
+    } else {
+      this.stadium.voltZone.visible = false;
     }
 
     this.ball.active = snap.b.a;
     this.ball.pos.set(snap.b.x, snap.b.y, snap.b.z);
     this.ball.vel.set(snap.b.vx, snap.b.vy, snap.b.vz);
     this.ball.rallyHits = snap.b.rh;
+    this.ball.bouncesOnSide = snap.b.bo ?? 0;
+    this.ball.lastHitTeam = snap.b.lt ?? null;
+    const styleChanged =
+      this.ball.skillTag !== snap.b.sk ||
+      this.ball.spinType !== (snap.b.sp || 'none') ||
+      this.ball.shotKind !== (snap.b.kd || 'drive') ||
+      this.ball.isPopUp !== Boolean(snap.b.pu);
+    this.ball.skillTag = snap.b.sk;
+    this.ball.spinType = snap.b.sp || 'none';
+    this.ball.shotKind = snap.b.kd || 'drive';
     this.ball.isPopUp = Boolean(snap.b.pu);
-    if (this.ball.skillTag !== snap.b.sk) {
-      this.ball.skillTag = snap.b.sk;
+    if (styleChanged) {
       this.ball._setBallStyle(snap.b.sk);
+    }
+
+    if (this.ball.active) {
+      this.ball.trailPoints.unshift(this.ball.pos.clone());
+      if (this.ball.trailPoints.length > this.ball.trailLength) {
+        this.ball.trailPoints.pop();
+      }
+    } else if (this.ball.trailPoints.length > 0) {
+      this.ball.trailPoints = [];
     }
 
     snap.ps.forEach((ps, idx) => {
       const p = this.players[idx];
       if (!p) return;
-      p.x += (ps.x - p.x) * 0.55;
-      p.z += (ps.z - p.z) * 0.55;
+      if (Math.hypot(ps.x - p.x, ps.z - p.z) > 2.5) {
+        p.x = ps.x;
+        p.z = ps.z;
+      } else {
+        p.x += (ps.x - p.x) * 0.55;
+        p.z += (ps.z - p.z) * 0.55;
+      }
       p.vx = ps.vx;
       p.vz = ps.vz;
       p.facing = ps.f;
       p.fever = ps.fv;
+      p.overdriveTimer = ps.od || 0;
+      if (ps.st > p.swingTimer + 0.05) {
+        p.triggerSwing(ps.sy || 'forehand');
+      }
       p.swingTimer = ps.st;
       p.swingType = ps.sy;
       p.charging = ps.ch;
@@ -1588,6 +1662,7 @@ export class PickleballGame {
   _updateCamera(dt) {
     if (this.state.phase === 'menu') {
       const ang = this.clockTime * 0.16;
+      this.stadium.setFarStandVisible?.(Math.cos(ang) > -0.35);
       this.camera.position.set(Math.sin(ang) * 16.5, 9.6, Math.cos(ang) * 16.5);
       this.camera.lookAt(0, 1.0, 0);
       return;
@@ -1595,6 +1670,7 @@ export class PickleballGame {
 
     const localPlayer = this.players[this.localSlot] || this.players[0];
     const side = localPlayer && localPlayer.team === 'red' ? -1 : 1;
+    this.stadium.setFarStandVisible?.(side > 0);
 
     const trackX = localPlayer ? localPlayer.x * 0.24 : 0;
     const extraBack = localPlayer ? Math.max(0, Math.abs(localPlayer.z) - 6.4) * 0.65 : 0;
@@ -1757,7 +1833,7 @@ export class PickleballGame {
       if (p.slotId === this.localSlot) {
         input = localInput;
       } else if (p.isHuman && this.config.isOnline && this.net.isHost) {
-        input = this.net.getGuestInput(p.slotId) || { moveX: 0, moveZ: 0 };
+        input = this.net.consumeGuestInput(p.slotId);
       } else {
         input = this.ai.computeInput(p, this.players, this.ball, this.state, playerDt);
       }
