@@ -7,6 +7,7 @@ A browser pickleball game with a Hong Kong harbour title illustration, four robo
 Run `node server.js` from the project directory and open http://127.0.0.1:8787/ in a WebGL 2 browser. No build step is required. Three.js 0.170.0 and PeerJS 1.5.4 load from their CDNs. The [public game](https://samkityan.github.io/neon-pickleball-3d/) follows the deployment branch and can differ from this version.
 
 - Select **Play vs AI** for a match with the current options. **Match setup** changes singles or doubles, difficulty, skills, score target, court, chassis and colours.
+- Open **Match setup** → **Model views** to inspect your robot and paint from four angles. **Concept art** shows the corresponding illustration in the original colours. The suits in `js/chassis.js` use the existing animated skeleton. Reference artwork in `assets/sheets` loads only when the gallery opens.
 - Move and aim with WASD. Space serves or drives. Hold during a rally to charge. J dinks or drop-serves, K lobs, I spins and L smashes. Esc pauses solo play. Key assignments can be changed under Settings.
 - On touch screens, use the left stick and the shot buttons on the right. Hold Hit to charge during a rally.
 - In Skill mode, E dashes with 25 energy or activates the equipped special at 100. Classic mode hides those controls.

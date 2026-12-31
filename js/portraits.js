@@ -1,9 +1,9 @@
 // High-Res 3D Studio Portrait Photo-Booth Renderer for our 4 Detailed Custom Cyber Robots (.GLB + Custom 3D Mecha Gear)!
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { enhanceRobotVisuals } from './chassis.js';
 import { PLAYSTYLES } from './config.js';
-import { loadCharacterModel, enhanceRobotVisuals } from './characters.js';
+import { loadCharacterModel } from './characters.js';
 
 const portraitDataUrls = new Map();
 let renderAllPromise = null;
@@ -33,186 +33,92 @@ export function getPortraitFallbackSVG(styleId) {
   `;
 }
 
-export function getPortraitDataUrl(styleId) {
-  return portraitDataUrls.get(styleId) || null;
+const cacheKey = (c) => c.id + '-' + c.armorTint;
+
+export function getPortraitDataUrl(c) {
+  return portraitDataUrls.get(cacheKey(c));
 }
 
-// One-shot High-Res 640x400 Offscreen Three.js 3D Studio Photo-Booth capturing every custom visor, crest, pauldron & wing!
-export function renderAllRobotPortraits(onEachReady) {
-  if (renderAllPromise) {
-    renderAllPromise.then(() => {
-      for (const ch of PLAYSTYLES) {
-        const url = portraitDataUrls.get(ch.id);
-        if (url && onEachReady) onEachReady(ch.id, url);
-      }
-    });
-    return renderAllPromise;
+let studio;
+function getStudio() {
+  if (!studio) {
+    studio = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    studio.toneMapping = THREE.ACESFilmicToneMapping;
+    studio.toneMappingExposure = 1.18;
   }
-
-  renderAllPromise = (async () => {
-    const gltfMap = new Map();
-    const uniqueUrls = [...new Set(PLAYSTYLES.map((c) => c.modelUrl))];
-    await Promise.all(
-      uniqueUrls.map(async (u) => {
-        const g = await loadCharacterModel(u);
-        if (g) gltfMap.set(u, g);
-      })
-    );
-
-    const W = 640;
-    const H = 400;
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-    renderer.setSize(W, H, false);
-    renderer.setPixelRatio(1);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-
-    const camera = new THREE.PerspectiveCamera(31, W / H, 0.1, 20);
-
-    // Per-robot heroic studio framing with generous headroom for commander horns / V-crest / holo ear-fins / cryo crown!
-    const shots = {
-      power: { camX: 0.36, camY: 1.50, camZ: 1.84, lookY: 1.44, rotY: -0.22, poseT: 0.25, rimPos: [-1.8, 2.3, -1.2] },
-      technique: { camX: -0.36, camY: 1.48, camZ: 1.80, lookY: 1.42, rotY: 0.24, poseT: 0.75, rimPos: [1.8, 2.2, -1.2] },
-      allround: { camX: 0.38, camY: 1.49, camZ: 1.82, lookY: 1.43, rotY: -0.24, poseT: 1.25, rimPos: [-1.9, 2.2, -1.1] },
-      defense: { camX: -0.34, camY: 1.50, camZ: 1.80, lookY: 1.43, rotY: 0.20, poseT: 1.65, rimPos: [1.8, 2.3, -1.2] },
-    };
-
-    for (const c of PLAYSTYLES) {
-      const gltf = gltfMap.get(c.modelUrl);
-      if (!gltf) continue;
-
-      const scene = new THREE.Scene();
-      scene.environment = envTex;
-
-      // Dramatic 3-Point Cyber Studio Lighting showcasing multi-tone gunmetal + metallic armor plates + glowing optics!
-      const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.85);
-      const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
-      keyLight.position.set(1.8, 2.8, 2.6);
-
-      const shot = shots[c.id] || shots.power;
-      const rimLight = new THREE.DirectionalLight(c.accent, 5.8);
-      rimLight.position.set(...shot.rimPos);
-
-      const kickLight = new THREE.DirectionalLight(0x38bdf8, 1.9);
-      kickLight.position.set(-shot.rimPos[0], 1.3, 1.8);
-
-      scene.add(hemi, keyLight, rimLight, kickLight);
-
-      const clone = SkeletonUtils.clone(gltf.scene);
-      const scale = c.modelScale || 1.05;
-      clone.scale.setScalar(scale);
-      clone.rotation.y = shot.rotY;
-
-      // Apply the EXACT SAME multi-tone mecha hardware, visors, head crests, pauldrons, wings & reactors as in-game!
-      enhanceRobotVisuals(clone, c);
-
-      if (gltf.animations && gltf.animations.length > 0) {
-        const mixer = new THREE.AnimationMixer(clone);
-        const clip = gltf.animations.find((a) => a.name === 'idle-a') || gltf.animations[0];
-        const act = mixer.clipAction(clip);
-        act.play();
-        mixer.update(shot.poseT);
-      }
-
-      scene.add(clone);
-      camera.position.set(shot.camX, shot.camY * scale, shot.camZ);
-      camera.lookAt(0, shot.lookY * scale, 0);
-
-      renderer.clear();
-      renderer.render(scene, camera);
-
-      const dataUrl = renderer.domElement.toDataURL('image/png');
-      portraitDataUrls.set(c.id, dataUrl);
-      if (onEachReady) onEachReady(c.id, dataUrl);
-
-      // Clean up temporary geometries/materials inside this offscreen scene
-      clone.traverse((obj) => {
-        if (obj.isMesh && obj.material) {
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material.dispose();
-        }
-      });
-    }
-
-    envTex.dispose();
-    renderer.dispose();
-    renderer.forceContextLoss();
-  })();
-
-  return renderAllPromise;
+  return studio;
 }
 
-// Fast live re-render for a single customized robot portrait when user picks a custom Armor Paint Color on Page 1!
-export async function renderCustomRobotPortrait(charConfig) {
-  const gltf = await loadCharacterModel(charConfig.modelUrl);
+// Both the model sheet and the small roster portraits use the in-match suit.
+async function renderSuit(c, fullBody, scale = 1) {
+  const gltf = await loadCharacterModel(c.modelUrl);
   if (!gltf) return null;
-
-  const W = 640;
-  const H = 400;
-  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
-  renderer.setSize(W, H, false);
-  renderer.setPixelRatio(1);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
-
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
-
-  const shots = {
-    power: { camX: 0.36, camY: 1.50, camZ: 1.84, lookY: 1.44, rotY: -0.22, poseT: 0.25, rimPos: [-1.8, 2.3, -1.2] },
-    technique: { camX: -0.36, camY: 1.48, camZ: 1.80, lookY: 1.42, rotY: 0.24, poseT: 0.75, rimPos: [1.8, 2.2, -1.2] },
-    allround: { camX: 0.38, camY: 1.49, camZ: 1.82, lookY: 1.43, rotY: -0.24, poseT: 1.25, rimPos: [-1.9, 2.2, -1.1] },
-    defense: { camX: -0.34, camY: 1.50, camZ: 1.80, lookY: 1.43, rotY: 0.20, poseT: 1.65, rimPos: [1.8, 2.3, -1.2] },
-  };
-  const shot = shots[charConfig.id] || shots.power;
-
+  const avatar = SkeletonUtils.clone(gltf.scene);
+  enhanceRobotVisuals(avatar, c);
+  const studio = getStudio();
   const scene = new THREE.Scene();
-  scene.environment = envTex;
-  const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.85);
-  const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
-  keyLight.position.set(1.8, 2.8, 2.6);
-  const rimLight = new THREE.DirectionalLight(charConfig.accent, 5.8);
-  rimLight.position.set(...shot.rimPos);
-  const kickLight = new THREE.DirectionalLight(0x38bdf8, 1.9);
-  kickLight.position.set(-shot.rimPos[0], 1.3, 1.8);
-  scene.add(hemi, keyLight, rimLight, kickLight);
+  const key = new THREE.DirectionalLight(0xfff1df, 3.1);
+  const rim = new THREE.DirectionalLight(0xb1e8ff, 3.8);
+  const fill = new THREE.DirectionalLight(0xffe7e2, 1.2);
+  key.position.set(1.6, 3.4, 2.5);
+  rim.position.set(-2, 1.6, -2.6);
+  fill.position.set(2, 1, -2);
+  scene.add(avatar, new THREE.HemisphereLight(0xffffff, 0xb2b7dc, 1.6), key, rim, fill);
 
-  const clone = SkeletonUtils.clone(gltf.scene);
-  const scale = charConfig.modelScale || 1.05;
-  clone.scale.setScalar(scale);
-  clone.rotation.y = shot.rotY;
-  enhanceRobotVisuals(clone, charConfig);
-
-  if (gltf.animations && gltf.animations.length > 0) {
-    const mixer = new THREE.AnimationMixer(clone);
-    const clip = gltf.animations.find((a) => a.name === 'idle-a') || gltf.animations[0];
-    mixer.clipAction(clip).play();
-    mixer.update(shot.poseT);
+  const bounds = new THREE.Box3().setFromObject(avatar);
+  const height = bounds.max.y - bounds.min.y;
+  function frame(x, y, z, vertical, center, w, h) {
+    const v = vertical / 2,
+      u = (v * w) / h;
+    const cam = new THREE.OrthographicCamera(-u, u, v, -v, 0.01, 20);
+    cam.position.set(x, y + center, z);
+    if (y && !z) cam.up.set(0, 0, -1);
+    cam.lookAt(0, center, 0);
+    studio.setSize(w * scale, h * scale, false);
+    studio.render(scene, cam);
+    return studio.domElement.toDataURL('image/png');
   }
-
-  scene.add(clone);
-  const camera = new THREE.PerspectiveCamera(31, W / H, 0.1, 20);
-  camera.position.set(shot.camX, shot.camY * scale, shot.camZ);
-  camera.lookAt(0, shot.lookY * scale, 0);
-
-  renderer.clear();
-  renderer.render(scene, camera);
-  const dataUrl = renderer.domElement.toDataURL('image/png');
-  portraitDataUrls.set(charConfig.id, dataUrl);
-
-  clone.traverse((obj) => {
-    if (obj.isMesh && obj.material) {
-      if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-      else obj.material.dispose();
+  try {
+    if (fullBody) {
+      const mid = (bounds.max.y + bounds.min.y) / 2;
+      const front = height * 1.08;
+      const topWidth = Math.max(bounds.max.x, -bounds.min.x, bounds.max.z, -bounds.min.z) * 2.18;
+      return [
+        frame(0, 0, 4, front, mid, 520, 872),
+        frame(4, 0, 0, front, mid, 520, 872),
+        frame(0, 0, -4, front, mid, 520, 872),
+        frame(0, 4, 0, topWidth, mid, 640, 640),
+      ];
     }
-  });
-  envTex.dispose();
-  renderer.dispose();
-  renderer.forceContextLoss();
-  return dataUrl;
+    const tilt = c.id === 'technique' || c.id === 'defense' ? -1 : 1;
+    const size = c.id === 'technique' ? 1.04 : 0.91;
+    const url = frame(tilt * 1.3, 0.46, 4, size, bounds.max.y - size * 0.45, 496, 310);
+    portraitDataUrls.set(cacheKey(c), url);
+    return url;
+  } finally {
+    const materials = new Set();
+    avatar.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.geometry.dispose();
+      materials.add(obj.material);
+    });
+    for (const material of materials) material.dispose();
+    studio.renderLists.dispose();
+  }
+}
+
+export const renderModelViews = (c, scale = 1) => renderSuit(c, true, scale);
+
+export async function renderCustomRobotPortrait(c) {
+  return getPortraitDataUrl(c) || renderSuit(c, false);
+}
+
+export function renderAllRobotPortraits(onReady) {
+  renderAllPromise ??= Promise.all(
+    PLAYSTYLES.map(async (c) => {
+      const url = await renderCustomRobotPortrait(c);
+      if (url) onReady(c.id, url);
+    }),
+  );
+  return renderAllPromise;
 }

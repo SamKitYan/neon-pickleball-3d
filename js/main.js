@@ -1,6 +1,6 @@
 // UI Controller & Entry Point for Pickleball Fever 3D (Redesigned Athlete Archetype Cards + Skill Picker)
 import { PLAYSTYLES, SKILLS, ARMOR_COLORS, PADDLE_COLORS, I18N, formatKeyCode, getCharacter } from './config.js';
-import { getPortraitFallbackSVG, getPortraitDataUrl, renderAllRobotPortraits, renderCustomRobotPortrait } from './portraits.js';
+import { getPortraitFallbackSVG, getPortraitDataUrl, renderAllRobotPortraits, renderCustomRobotPortrait, renderModelViews } from './portraits.js';
 import { bindTouch } from './touch.js';
 import { sound } from './audio.js';
 import { PickleballGame } from './game.js';
@@ -36,12 +36,13 @@ class GameUI {
   isKeybindModalOpen() {
     const km = $('keybinds-modal');
     const rm = $('rules-modal');
-    return Boolean((km && !km.classList.contains('hidden')) || (rm && !rm.classList.contains('hidden')));
+    return Boolean($('suit-gallery').open || (km && !km.classList.contains('hidden')) || (rm && !rm.classList.contains('hidden')));
   }
 
   bindGame(game) {
     this.game = game;
     this._bindMenuControls();
+    this._bindGallery();
     this._bindKeybindControls();
     this._bindOnlineControls();
     this.refreshLanguage('zh');
@@ -68,10 +69,59 @@ class GameUI {
     }
   }
 
+  _bindGallery() {
+    const gallery = $('suit-gallery');
+    const art = $('suit-art');
+    const views = $('suit-views');
+    const show = (model) => {
+      art.hidden = model;
+      views.hidden = !model;
+      $('show-art').setAttribute('aria-pressed', String(!model));
+      $('show-model').setAttribute('aria-pressed', String(model));
+    };
+    $('show-art').onclick = () => show(false);
+    $('show-model').onclick = () => show(true);
+    $('close-gallery').onclick = () => gallery.close();
+    gallery.onclose = () => views.replaceChildren();
+    $('view-suit').onclick = async () => {
+      const cfg = this.game.config;
+      const c = getCharacter(cfg.charId, cfg.skillId, cfg);
+      $('suit-title').textContent = c.name[this.lang];
+      art.alt = c.name[this.lang] + ' · ' + this.t('artwork');
+      art.src = './assets/sheets/' + c.id + '.webp';
+      const pending = document.createElement('p');
+      pending.textContent = '3D …';
+      views.replaceChildren(pending);
+      show(true);
+      gallery.showModal();
+      try {
+        const images = await renderModelViews(c);
+        if (!pending.isConnected) return;
+        if (!images) return show(false);
+        views.replaceChildren(...images.map((url, i) => {
+          const figure = document.createElement('figure');
+          const img = new Image();
+          img.src = url;
+          img.alt = c.name[this.lang];
+          const caption = document.createElement('figcaption');
+          caption.textContent = this.t('views')[i];
+          figure.append(img, caption);
+          return figure;
+        }));
+      } catch (err) {
+        console.warn('Model preview unavailable', err);
+        if (pending.isConnected) show(false);
+      } finally {
+        if (pending.isConnected) pending.textContent = this.t('previewError');
+      }
+    };
+  }
+
   _loadPortraits() {
     if (this.portraitsStarted) return;
     this.portraitsStarted = true;
     renderAllRobotPortraits((charId, dataUrl) => {
+      if (charId === this.game.config.charId && this.game.config.armorColorId) return;
       const slot = document.querySelector(`.hero-portrait-stage[data-char-id="${charId}"]`);
       if (slot) {
         slot.innerHTML = `<img src="${dataUrl}" alt="${charId}" class="portrait-3d-img loaded" />`;
@@ -237,6 +287,7 @@ class GameUI {
     });
 
     window.addEventListener('keydown', (e) => {
+      if ($('suit-gallery').open) return;
       if (e.code === 'Escape' && !this.capturingAction) {
         if (!drop.classList.contains('hidden')) drop.classList.add('hidden');
         else if (!$('rules-modal').classList.contains('hidden')) closeRules();
@@ -309,7 +360,7 @@ class GameUI {
           paddleColorId: this.game.config.paddleColorId,
         });
         const newUrl = await renderCustomRobotPortrait(updatedChar);
-        if (newUrl) {
+        if (newUrl && this.game.config.armorColorId === ac.id && this.game.config.charId === updatedChar.id) {
           const slot = document.querySelector(`.hero-portrait-stage[data-char-id="${updatedChar.id}"]`);
           if (slot) slot.innerHTML = `<img src="${newUrl}" alt="${updatedChar.id}" class="portrait-3d-img loaded" />`;
         }
@@ -363,7 +414,7 @@ class GameUI {
         </div>
       `;
 
-      const cachedUrl = getPortraitDataUrl(ch.id);
+      const cachedUrl = getPortraitDataUrl(ch);
       const portraitInner = cachedUrl
         ? `<img src="${cachedUrl}" alt="${ch.id}" class="portrait-3d-img loaded" />`
         : getPortraitFallbackSVG(ch.id);
@@ -399,13 +450,6 @@ class GameUI {
         this._renderCharacterCards();
         this._renderCustomStrip();
         this._renderSkillPicker();
-        // Restore default portrait color cleanly when switching chassis
-        renderCustomRobotPortrait(getCharacter(baseCh.id)).then((url) => {
-          if (url) {
-            const slot = document.querySelector(`.hero-portrait-stage[data-char-id="${baseCh.id}"]`);
-            if (slot) slot.innerHTML = `<img src="${url}" alt="${baseCh.id}" class="portrait-3d-img loaded" />`;
-          }
-        });
       });
       grid.appendChild(card);
     }

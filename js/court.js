@@ -215,6 +215,42 @@ function createBannerTexture(text, bg1, bg2, accent) {
   return tex;
 }
 
+// Low-contrast skyline printed on the two side roofs, outside the play area.
+function createHarbourMural() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d');
+  const sky = ctx.createLinearGradient(0, 0, 0, 320);
+  sky.addColorStop(0, '#08152e');
+  sky.addColorStop(1, '#165875');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1024, 320);
+  ctx.fillStyle = '#bb5746';
+  ctx.beginPath();
+  ctx.arc(512, 158, 91, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.fillStyle = '#113651';
+  for (let y = 144; y < 250; y += 16) ctx.fillRect(416, y, 192, 6);
+  for (let layer = 0; layer < 2; layer++) {
+    const step = layer ? 34 : 22;
+    for (let i = 0; i < 1024; i += step) {
+      const h = 36 + Math.floor((Math.sin(i * 1.73) + 1) * (layer ? 38 : 64));
+      ctx.fillStyle = layer ? '#061429' : '#0e2b46';
+      ctx.fillRect(i, 320 - h, step - 2, h);
+      if (i % 5 === 0) ctx.fillRect(i + 7, 283 - h, 3, 38);
+      ctx.fillStyle = '#1a4160';
+      for (let y = 332 - h; y < 310; y += 13) ctx.fillRect(i + 6, y, step - 14, 3);
+    }
+  }
+  ctx.fillStyle = '#3291aa';
+  ctx.fillRect(0, 310, 1024, 6);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
 function createBuildingTexture(windowHex) {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -474,12 +510,12 @@ export function buildStadium(scene, initialThemeId = 'neon') {
 
   // Modern Dark-Tech Grandstands with Neon LED Strip Canopies
   const ledStripMats = [];
-  const canopyPrint = createBannerTexture('///   R O B O T    L E A G U E    ///', '#041024', '#0c3650', '#ff5a32');
+  const canopyPrint = createHarbourMural();
   function addGrandstand(x, z, rotY, width, tiers) {
     const g = new THREE.Group();
     const concrete = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.22 });
     const seatPlank = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.35 });
-    const roofMat = new THREE.MeshBasicMaterial({ map: canopyPrint });
+    const roofMat = new THREE.MeshBasicMaterial({ map: canopyPrint, toneMapped: false });
 
     for (let t = 0; t < tiers; t++) {
       const step = new THREE.Mesh(new THREE.BoxGeometry(width, 0.62, 1.05), concrete);
@@ -504,9 +540,9 @@ export function buildStadium(scene, initialThemeId = 'neon') {
       g.add(pillar);
     });
 
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(width + 0.8, 0.22, tiers * 1.15 + 1.2), roofMat);
+    const canopy = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.8, tiers * 1.15 + 1.2), roofMat);
     canopy.position.set(0, roofH + 0.1, backZ + (tiers * 1.0) / 2);
-    canopy.rotation.x = 0.08;
+    canopy.rotation.x = -Math.PI / 2 + 0.08;
     if (rotY !== 0) g.add(canopy);
 
     // Bright Glowing Neon Canopy Edge Strip!
@@ -711,12 +747,10 @@ export function buildStadium(scene, initialThemeId = 'neon') {
   uSeat.position.y = 1.78;
   const uBack = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.72, 0.75), metalDark);
   uBack.position.set(-0.34, 2.15, 0);
-  const uCanopy = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 1.15), metalDark);
-  uCanopy.position.set(0, 2.9, 0);
-  const uGlow = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.03, 1.18), archLedMat);
-  uGlow.position.set(0, 2.88, 0);
-  chairGroup.add(uSeat, uBack, uCanopy, uGlow);
-  chairGroup.position.set(-COURT.HALF_W - 1.65, 0, 0);
+  const uTrim = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.04, 0.78), archLedMat);
+  uTrim.position.y = 1.72;
+  chairGroup.add(uSeat, uBack, uTrim);
+  chairGroup.position.set(-COURT.APRON_W / 2 + 0.7, 0, 0);
   group.add(chairGroup);
 
   // --- 4. RIGHT-SIDE CYBER PLAYER BENCH + PADDLE RACK + PLAZA RAILING ---
@@ -734,7 +768,7 @@ export function buildStadium(scene, initialThemeId = 'neon') {
   const rackStand = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.85, 0.55), archMetalMat);
   rackStand.position.set(0.05, 0.425, 1.75);
   benchGroup.add(benchBase, benchCushion, benchTrim, rackStand);
-  benchGroup.position.set(COURT.HALF_W + 1.68, 0, 0.2);
+  benchGroup.position.set(COURT.APRON_W / 2 - 0.7, 0, 0.2);
   group.add(benchGroup);
 
   // Sleek Plaza Perimeter Guardrail transitioning cleanly to the dark horizon water

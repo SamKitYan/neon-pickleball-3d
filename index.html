@@ -115,7 +115,10 @@
       </div>
 
       <!-- Character Playstyle Archetype Selection (Power / Technique / All-Round) -->
-      <div class="section-label" data-i18n="selectChar">選擇球員類型（影響球速・旋轉・3D 造型與球拍）</div>
+      <div class="section-label">
+        <span data-i18n="selectChar">選擇機體</span>
+        <button type="button" class="pill-btn" id="view-suit" data-i18n="modelSheet">機體四視圖</button>
+      </div>
       <div id="char-grid" class="char-grid"></div>
 
       <!-- Free Customization Strip: Playstyle + Robot Armor Color + Paddle Neon Color -->
@@ -158,6 +161,17 @@
       </div>
     </div>
   </div>
+
+  <dialog id="suit-gallery" aria-labelledby="suit-title">
+    <header>
+      <h2 id="suit-title"></h2>
+      <button class="pill-btn" id="show-art" data-i18n="artwork">原畫設定</button>
+      <button class="pill-btn" id="show-model" data-i18n="modelSheet">機體四視圖</button>
+      <button class="pill-btn" id="close-gallery" data-i18n="closeBtn">完成關閉</button>
+    </header>
+    <img id="suit-art" alt="" />
+    <div id="suit-views" aria-live="polite"></div>
+  </dialog>
 
   <!-- ONLINE MULTIPLAYER MODAL -->
   <div id="online-modal" class="overlay hidden">

@@ -155,13 +155,13 @@ export const SKILLS = [
   },
 ];
 
-// 4 Distinct Custom Cyber Robots (All Real 19k-Tri Rigged .GLB Robot Models with Unique Metallic & Neon Paint!)
+// Harbour Cup roster. Each suit uses the shared GLB animation rig.
 export const PLAYSTYLES = [
   {
     id: 'power',
     modelUrl: './assets/models/humanoid-robot.glb',
     modelScale: 1.08,
-    armorTint: 0xdc2626,      // Metallic Crimson-Red Heavy Armor
+    armorTint: 0xff471e,      // Metallic Crimson-Red Heavy Armor
     emissiveHex: 0xff3b00,    // Glowing Lava Orange-Red Core
     emissiveIntensity: 0.22,
     metalnessAdd: 0.25,
@@ -191,7 +191,7 @@ export const PLAYSTYLES = [
   {
     id: 'technique',
     modelUrl: './assets/models/glossy-white-android-robot.glb',
-    modelScale: 1.03,
+    modelScale: 1.04,
     armorTint: 0xa855f7,      // Metallic Cyber-Violet Gloss Armor
     emissiveHex: 0xd946ef,    // Neon Magenta Glow
     emissiveIntensity: 0.20,
@@ -222,8 +222,8 @@ export const PLAYSTYLES = [
   {
     id: 'allround',
     modelUrl: './assets/models/humanoid-robot.glb',
-    modelScale: 1.01,
-    armorTint: 0xfacc15,      // Brushed Cyber-Gold & Titanium Striker
+    modelScale: 0.93,
+    armorTint: 0xffc400,      // Brushed Cyber-Gold & Titanium Striker
     emissiveHex: 0xf59e0b,    // Electric Amber Glow
     emissiveIntensity: 0.16,
     metalnessAdd: 0.28,
@@ -254,7 +254,7 @@ export const PLAYSTYLES = [
     id: 'defense',
     modelUrl: './assets/models/glossy-white-android-robot.glb',
     modelScale: 1.08,
-    armorTint: 0x38bdf8,      // Glacier Ice-Blue Cryo Android (crisp metallic contrast, zero white bloom blowout)
+    armorTint: 0x147bff,      // Glacier Ice-Blue Cryo Android (crisp metallic contrast, zero white bloom blowout)
     emissiveHex: 0x0ea5e9,    // Cool Ice-Cyan Core
     emissiveIntensity: 0.08,
     metalnessAdd: 0.25,
@@ -286,10 +286,10 @@ export const PLAYSTYLES = [
 export const CHARACTERS = PLAYSTYLES;
 
 export const ARMOR_COLORS = [
-  { id: 'crimson', name: { zh: '紅蓮', en: 'Crimson' }, swatch: '#dc2626', armorTint: 0xdc2626, color: 0xdc2626, emissiveHex: 0xff3b00, accent: 0xff5500, themeColor: '#ff4d2e', themeSecondary: '#fbbf24' },
+  { id: 'crimson', name: { zh: '紅蓮', en: 'Crimson' }, swatch: '#ff471e', armorTint: 0xff471e, color: 0xdc2626, emissiveHex: 0xff3b00, accent: 0xff5500, themeColor: '#ff4d2e', themeSecondary: '#fbbf24' },
   { id: 'violet', name: { zh: '紫電', en: 'Violet' }, swatch: '#a855f7', armorTint: 0xa855f7, color: 0x9333ea, emissiveHex: 0xd946ef, accent: 0xe879f9, themeColor: '#d946ef', themeSecondary: '#00f5ff' },
-  { id: 'gold', name: { zh: '金鋒', en: 'Gold' }, swatch: '#facc15', armorTint: 0xfacc15, color: 0xeab308, emissiveHex: 0xf59e0b, accent: 0xffe600, themeColor: '#facc15', themeSecondary: '#38bdf8' },
-  { id: 'glacier', name: { zh: '冰藍', en: 'Glacier' }, swatch: '#38bdf8', armorTint: 0x38bdf8, color: 0x0284c7, emissiveHex: 0x0ea5e9, accent: 0x00f5ff, themeColor: '#00f5ff', themeSecondary: '#e0f2fe' },
+  { id: 'gold', name: { zh: '金鋒', en: 'Gold' }, swatch: '#ffc400', armorTint: 0xffc400, color: 0xeab308, emissiveHex: 0xf59e0b, accent: 0xffe600, themeColor: '#facc15', themeSecondary: '#38bdf8' },
+  { id: 'glacier', name: { zh: '冰藍', en: 'Glacier' }, swatch: '#147bff', armorTint: 0x147bff, color: 0x0284c7, emissiveHex: 0x0ea5e9, accent: 0x00f5ff, themeColor: '#00f5ff', themeSecondary: '#e0f2fe' },
   { id: 'emerald', name: { zh: '翡翠', en: 'Emerald' }, swatch: '#10b981', armorTint: 0x10b981, color: 0x059669, emissiveHex: 0x00ffaa, accent: 0x34d399, themeColor: '#10b981', themeSecondary: '#6ee7b7' },
   { id: 'cyan', name: { zh: '電青', en: 'Cyan' }, swatch: '#06b6d4', armorTint: 0x06b6d4, color: 0x0891b2, emissiveHex: 0x00f5ff, accent: 0x22d3ee, themeColor: '#06b6d4', themeSecondary: '#67e8f9' },
   { id: 'obsidian', name: { zh: '曜石', en: 'Obsidian' }, swatch: '#334155', armorTint: 0x334155, color: 0x1e293b, emissiveHex: 0x38bdf8, accent: 0x60a5fa, themeColor: '#60a5fa', themeSecondary: '#94a3b8' },
@@ -397,6 +397,10 @@ export const DIFFICULTIES = {
 
 export const I18N = {
   zh: {
+    modelSheet: '機體四視圖',
+    artwork: '原畫設定',
+    previewError: '暫時無法顯示模型，請先參閱原畫設定。',
+    views: ['正面', '側面', '背面', '俯視'],
     quick: '單人開打',
     online: '連線對戰',
     setup: '自訂比賽',
@@ -556,6 +560,10 @@ export const I18N = {
     customPaddleColor: '球拍霓虹色',
   },
   en: {
+    modelSheet: 'Model views',
+    artwork: 'Concept art',
+    previewError: 'Model unavailable. Please see the concept art.',
+    views: ['Front', 'Side', 'Back', 'Top'],
     quick: 'Play vs AI',
     online: 'Play online',
     setup: 'Match setup',
@@ -594,7 +602,7 @@ export const I18N = {
     format2v2: '2v2 Doubles',
     playAI: 'PLAY vs AI',
     playOnline: 'Online Room',
-    selectChar: 'Choose Cyber Robot (Power / Technique / All-Round / Defense)',
+    selectChar: 'Choose robot',
     selectSkill: 'Equip SKILL POWER Ultimate',
     selectCourt: 'Neon Arena',
     statPower: 'Power',

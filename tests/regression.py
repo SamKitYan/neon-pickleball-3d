@@ -89,6 +89,16 @@ def solo(p):
     print("PASS solo, serve, key swap, blur, pause, AI rally")
     p.click("#btn-hud-menu")
     p.click("#home-setup")
+    p.click("#view-suit")
+    p.wait_for_function("""() => {
+      const images = [...document.querySelectorAll('#suit-views figure img')];
+      return images.length === 4 && images.every(i => i.naturalWidth && i.src.startsWith('data:image/png'));
+    }""")
+    p.click("#show-art")
+    p.wait_for_function("document.querySelector('#suit-art').naturalWidth > 0")
+    p.keyboard.press("Escape")
+    p.wait_for_selector("#suit-gallery", state="hidden")
+    assert p.is_visible("#setup-panel")
     for attr, val in [("format","2v2"), ("mode","classic"), ("court","sunset"), ("score","7")]:
         p.click(f'[data-{attr}="{val}"]')
     assert p.is_hidden("#skill-section")
