@@ -195,9 +195,9 @@ export class PickleballGame {
           if (this.state.phase === 'serve') {
             this.pendingActions.swingDrive = true;
           }
-        } else if (code === kb.smash || (code === 'KeyL' && !allBound.includes('KeyL'))) {
+        } else if (code === kb.smash || (code === 'KeyF' && !allBound.includes('KeyF'))) {
           this.pendingActions.swingSmash = true;
-        } else if (code === kb.spin || (code === 'KeyI' && !allBound.includes('KeyI'))) {
+        } else if (code === kb.spin || (code === 'KeyC' && !allBound.includes('KeyC'))) {
           this.pendingActions.swingSpin = true;
         } else if (code === kb.dink || ((code === 'ShiftLeft' || code === 'ShiftRight') && !allBound.includes(code))) {
           this.pendingActions.swingDink = true;

@@ -313,8 +313,8 @@ export const DEFAULT_KEYBINDS = {
   moveLeft: 'KeyA',
   moveRight: 'KeyD',
   drive: 'Space',
-  smash: 'KeyF',
-  spin: 'KeyC',
+  smash: 'KeyL',
+  spin: 'KeyI',
   dink: 'KeyJ',
   lob: 'KeyK',
   skill: 'KeyE',
@@ -322,7 +322,7 @@ export const DEFAULT_KEYBINDS = {
 
 export function loadKeybinds() {
   try {
-    const raw = localStorage.getItem('pf3d_keybinds_v1');
+    const raw = localStorage.getItem('pf3d_keybinds_v2');
     if (!raw) return { ...DEFAULT_KEYBINDS };
     return { ...DEFAULT_KEYBINDS, ...JSON.parse(raw) };
   } catch {
@@ -332,7 +332,7 @@ export function loadKeybinds() {
 
 export function saveKeybinds(kb) {
   try {
-    localStorage.setItem('pf3d_keybinds_v1', JSON.stringify(kb));
+    localStorage.setItem('pf3d_keybinds_v2', JSON.stringify(kb));
   } catch {
     // ignore storage errors
   }
