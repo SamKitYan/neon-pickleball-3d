@@ -36,7 +36,7 @@ export class OnlineNetwork {
     // Host manages guest connections & inputs keyed by immutable peerId (conn.peer)
     this.connections = new Map();
     this.guestInputs = new Map();
-    this.roster = []; // [{ slot, name, charId, playstyleId, armorColorId, paddleColorId, skillId, isHost, isHuman, peerId }]
+    this.roster = []; // [{ slot, name, charId, playstyleId, armorColorId, paddleColorId, paddleId, helmetId, pattern, skillId, isHost, isHuman, peerId }]
 
     // Guest has single connection to host
     this.hostConn = null;
@@ -211,6 +211,9 @@ export class OnlineNetwork {
     playstyleId = null,
     armorColorId = null,
     paddleColorId = null,
+    paddleId = null,
+    helmetId = null,
+    pattern = null,
     skillId = 'inferno_smash',
     playerName = 'Host',
   }) {
@@ -238,6 +241,9 @@ export class OnlineNetwork {
           playstyleId: playstyleId || charId,
           armorColorId: armorColorId || null,
           paddleColorId: paddleColorId || null,
+          paddleId: paddleId || null,
+          helmetId: helmetId || null,
+          pattern: pattern || null,
           skillId,
           isHost: true,
           isHuman: true,
@@ -289,8 +295,11 @@ export class OnlineNetwork {
                 already.name = msg.name || already.name;
                 already.charId = msg.charId || already.charId;
                 already.playstyleId = msg.playstyleId || msg.charId || already.playstyleId;
-                already.armorColorId = msg.armorColorId ?? already.armorColorId;
-                already.paddleColorId = msg.paddleColorId ?? already.paddleColorId;
+                if ('armorColorId' in msg) already.armorColorId = msg.armorColorId || null;
+                if ('paddleColorId' in msg) already.paddleColorId = msg.paddleColorId || null;
+                if ('paddleId' in msg) already.paddleId = msg.paddleId || null;
+                if ('helmetId' in msg) already.helmetId = msg.helmetId || null;
+                if ('pattern' in msg) already.pattern = msg.pattern || null;
                 already.skillId = msg.skillId ?? already.skillId;
                 assignedSlot = already.slot;
               } else {
@@ -313,6 +322,9 @@ export class OnlineNetwork {
                   playstyleId: msg.playstyleId || msg.charId || 'technique',
                   armorColorId: msg.armorColorId || null,
                   paddleColorId: msg.paddleColorId || null,
+                  paddleId: msg.paddleId || null,
+                  helmetId: msg.helmetId || null,
+                  pattern: msg.pattern || null,
                   skillId: msg.skillId || null,
                   isHost: false,
                   isHuman: true,
@@ -368,6 +380,9 @@ export class OnlineNetwork {
       playstyleId = null,
       armorColorId = null,
       paddleColorId = null,
+      paddleId = null,
+      helmetId = null,
+      pattern = null,
       skillId = null,
       playerName = 'Guest',
     }
@@ -401,6 +416,9 @@ export class OnlineNetwork {
             playstyleId: playstyleId || charId,
             armorColorId: armorColorId || null,
             paddleColorId: paddleColorId || null,
+            paddleId: paddleId || null,
+            helmetId: helmetId || null,
+            pattern: pattern || null,
             skillId,
           });
         });

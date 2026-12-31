@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { enhanceRobotVisuals } from './chassis.js';
 import { PLAYSTYLES } from './config.js';
-import { loadCharacterModel } from './characters.js';
+import { PlayerAvatar, loadCharacterModel } from './characters.js';
 
 const portraitDataUrls = new Map();
 let renderAllPromise = null;
@@ -33,7 +33,7 @@ export function getPortraitFallbackSVG(styleId) {
   `;
 }
 
-const cacheKey = (c) => c.id + '-' + c.armorTint;
+const cacheKey = (c) => [c.id, c.helmetId || c.id, c.armorTint, c.accent, c.pattern || 'plain'].join('-');
 
 export function getPortraitDataUrl(c) {
   return portraitDataUrls.get(cacheKey(c));
@@ -93,6 +93,16 @@ async function renderSuit(c, fullBody, scale = 1) {
     const tilt = c.id === 'technique' || c.id === 'defense' ? -1 : 1;
     const size = c.id === 'technique' ? 1.04 : 0.91;
     const url = frame(tilt * 1.3, 0.46, 4, size, bounds.max.y - size * 0.45, 496, 310);
+    // Keep the four base portraits plus a bounded set of custom combinations.
+    if (portraitDataUrls.size >= 32) {
+      const defaults = new Set(PLAYSTYLES.map(cacheKey));
+      for (const key of portraitDataUrls.keys()) {
+        if (!defaults.has(key)) {
+          portraitDataUrls.delete(key);
+          break;
+        }
+      }
+    }
     portraitDataUrls.set(cacheKey(c), url);
     return url;
   } finally {
@@ -121,4 +131,106 @@ export function renderAllRobotPortraits(onReady) {
     }),
   );
   return renderAllPromise;
+}
+
+// Share the studio context with the portrait renderer. Render only while this
+// tab is visible and dispose avatar-owned buffers on close or tab change.
+export function createMotionStage(c, frame, actions, labels, errorText) {
+  const player = new PlayerAvatar(c, 'red', 1, false, '');
+  player.z = 0;
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-1.65, 1.65, 1.65, -1.65, 0.01, 20);
+  camera.position.set(0, 1.75, 6);
+  camera.lookAt(0, 1.34, 0);
+  scene.add(player.group, new THREE.HemisphereLight(0xffffff, 0xa4b7cc, 2.2));
+  const light = new THREE.DirectionalLight(0xffffff, 2.6);
+  light.position.set(-2, 3, 2);
+  scene.add(light);
+  const studio = getStudio();
+  const canvas = studio.domElement;
+  let stopped = false,
+    raf,
+    yaw = 0.48,
+    drag = null;
+  let last,
+    time = 0,
+    action = 'idle',
+    age = 0;
+  const play = (name) => {
+    action = name;
+    age = 0;
+    player.resetPose();
+    if (name === 'swing') player.triggerSwing();
+    if (name === 'win' || name === 'loss') player.triggerReaction(name === 'win');
+    if (name === 'skill') {
+      player.activateArmor(1.65);
+      if (c.skill.id !== 'volt_zone') player.triggerSwing('fever');
+    }
+    for (const b of actions.children) b.setAttribute('aria-pressed', String(b.dataset.preview === name));
+  };
+  actions.replaceChildren(
+    ...['idle', 'swing', 'win', 'loss', 'skill'].map((name, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pill-btn';
+      btn.textContent = labels[i];
+      btn.dataset.preview = name;
+      btn.onclick = () => play(name);
+      return btn;
+    }),
+  );
+  play('idle');
+  frame.textContent = '3D …';
+  const tick = (now) => {
+    if (stopped) return;
+    const dt = Math.min(0.06, (now - (last ?? now)) / 1000);
+    last = now;
+    const step = dt * (action === 'swing' || action === 'skill' ? 0.55 : 1);
+    time += step;
+    age += step;
+    if (
+      (action === 'swing' && age > 0.82) ||
+      (action === 'skill' && age > 2.25) ||
+      ((action === 'win' || action === 'loss') && age > 1.98)
+    )
+      play(action);
+    player.updateVisuals(step, time, false);
+    player.group.rotation.y = yaw;
+    // Make room for the paddle on the high backswing.
+    camera.zoom = action === 'skill' ? 0.82 : 1;
+    camera.updateProjectionMatrix();
+    if (canvas.width !== 768 || canvas.height !== 768) studio.setSize(768, 768, false);
+    studio.render(scene, camera);
+    raf = requestAnimationFrame(tick);
+  };
+  player.ready.then(() => {
+    if (stopped) return;
+    if (!player.bones) {
+      frame.textContent = errorText;
+      return;
+    }
+    canvas.onpointerdown = (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, yaw };
+    };
+    canvas.onpointermove = (e) => {
+      if (drag) yaw = drag.yaw + (e.clientX - drag.x) * 0.015;
+    };
+    canvas.onlostpointercapture = () => {
+      drag = null;
+    };
+    frame.replaceChildren(canvas);
+    raf = requestAnimationFrame(tick);
+  });
+  return {
+    dispose() {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      canvas.onpointerdown = canvas.onpointermove = canvas.onlostpointercapture = null;
+      frame.replaceChildren();
+      actions.replaceChildren();
+      player.dispose();
+      studio.renderLists.dispose();
+    },
+  };
 }

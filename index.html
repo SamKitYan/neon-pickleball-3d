@@ -118,6 +118,7 @@
       <div class="section-label">
         <span data-i18n="selectChar">選擇機體</span>
         <button type="button" class="pill-btn" id="view-suit" data-i18n="modelSheet">機體四視圖</button>
+        <button type="button" class="pill-btn" id="view-motion" data-i18n="motion">動作預覽</button>
       </div>
       <div id="char-grid" class="char-grid"></div>
 
@@ -134,6 +135,18 @@
         <div class="custom-group">
           <span class="custom-lbl" data-i18n="customPaddleColor">球拍霓虹色</span>
           <div id="custom-paddle-row" class="swatch-row"></div>
+        </div>
+        <div class="custom-group">
+          <span class="custom-lbl" data-i18n="pattern">塗裝圖案</span>
+          <div id="pattern-row" class="custom-pills"></div>
+        </div>
+        <div class="custom-group">
+          <span class="custom-lbl" data-i18n="helmet">頭盔</span>
+          <div id="helmet-row" class="custom-pills"></div>
+        </div>
+        <div class="custom-group">
+          <span class="custom-lbl" data-i18n="paddle">球拍</span>
+          <div id="shape-row" class="custom-pills"></div>
         </div>
       </div>
 
@@ -167,10 +180,19 @@
       <h2 id="suit-title"></h2>
       <button class="pill-btn" id="show-art" data-i18n="artwork">原畫設定</button>
       <button class="pill-btn" id="show-model" data-i18n="modelSheet">機體四視圖</button>
+      <button class="pill-btn" id="show-motion" data-i18n="motion">動作預覽</button>
       <button class="pill-btn" id="close-gallery" data-i18n="closeBtn">完成關閉</button>
     </header>
     <img id="suit-art" alt="" />
     <div id="suit-views" aria-live="polite"></div>
+    <section id="suit-motion" hidden>
+      <div id="stage-frame"></div>
+      <div class="stage-controls">
+        <strong id="stage-paddle"></strong>
+        <span data-i18n="previewHint">左右拖動旋轉機體</span>
+        <div id="stage-actions"></div>
+      </div>
+    </section>
   </dialog>
 
   <!-- ONLINE MULTIPLAYER MODAL -->

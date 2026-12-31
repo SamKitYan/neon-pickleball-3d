@@ -1,5 +1,6 @@
 // 4 Distinct Cyber Robots (.GLB Rigged) + 100% Authentic Contoured Pro Pickleball Paddle with Neon Edge Guard!
 import * as THREE from 'three';
+import { posePlayer, REACTION_LENGTH } from './motion.js';
 import { enhanceRobotVisuals } from './chassis.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -359,7 +360,10 @@ export class PlayerAvatar {
     this.mixer = null;
     this.actions = {};
     this.activeBaseAction = null;
-    this.oneShotTimer = 0;
+    this.reactionTimer = 0;
+    this.reaction = null;
+    this.armorTimer = 0;
+    this.deployment = 0;
     this.modelRoot = null;
     this.paddleGroup = null;
 
@@ -368,7 +372,7 @@ export class PlayerAvatar {
     this.group.add(this.bodyGroup);
 
     this._buildEffectsAndRings();
-    this._mountRobotGLB();
+    this.ready = this._mountRobotGLB();
   }
 
   _buildEffectsAndRings() {
@@ -629,7 +633,7 @@ export class PlayerAvatar {
 
   _mountRobotGLB() {
     const c = this.charConfig;
-    loadCharacterModel(c.modelUrl).then((gltf) => {
+    return loadCharacterModel(c.modelUrl).then((gltf) => {
       if (!gltf || this.disposed) return;
 
       const clone = SkeletonUtils.clone(gltf.scene);
@@ -639,7 +643,9 @@ export class PlayerAvatar {
       this.bodyGroup.add(clone);
 
       // Apply multi-tone metallic shading + bespoke 3D mecha visors, crests, pauldrons, wings & reactors!
-      const { rightHandBone, coreGlowMat } = enhanceRobotVisuals(clone, c);
+      const { bones, rightHandBone, coreGlowMat, mountArmor } = enhanceRobotVisuals(clone, c);
+      this.bones = bones;
+      this.poseArmor = mountArmor();
       this.coreGlowMat = coreGlowMat;
 
       // Mount our 100% Authentic Contoured Real Pickleball Paddle naturally in RightHand!
@@ -659,7 +665,7 @@ export class PlayerAvatar {
 
       this.mixer = new THREE.AnimationMixer(clone);
       for (const clip of gltf.animations) {
-        this.actions[clip.name] = this.mixer.clipAction(clip);
+        if (['idle-a','walk','jog'].includes(clip.name)) this.actions[clip.name] = this.mixer.clipAction(clip);
       }
 
       this._playBaseLoop('idle-a');
@@ -678,23 +684,6 @@ export class PlayerAvatar {
       this.activeBaseAction.fadeOut(0.14);
     }
     this.activeBaseAction = next;
-  }
-
-  _playOneShot(name, timeScale = 2.0, duration = 0.34) {
-    if (!this.mixer) return;
-    const act = this.actions[name];
-    if (!act) return;
-    this.oneShotTimer = duration;
-    act.reset();
-    act.setLoop(THREE.LoopOnce, 1);
-    act.clampWhenFinished = false;
-    act.setEffectiveTimeScale(timeScale);
-    act.setEffectiveWeight(1);
-    act.fadeIn(0.06).play();
-    if (this.activeBaseAction && this.activeBaseAction !== act) {
-      this.activeBaseAction.fadeOut(0.08);
-    }
-    this.activeBaseAction = act;
   }
 
   triggerSplitStep() {
@@ -726,16 +715,6 @@ export class PlayerAvatar {
     this.slashOuterMat.color.setHex(hex);
     this.slashCrossMat.color.setHex(hex);
     for (const s of this.sparkStreaks) s.mat.color.setHex(hex);
-
-    if (type === 'smash' || type === 'fever') {
-      this._playOneShot('punch-cross', 2.45, 0.36);
-    } else if (type === 'underhand_serve') {
-      this._playOneShot('punch-cross', 1.85, 0.36);
-    } else if (type === 'dink') {
-      this._playOneShot('punch-cross', 1.65, 0.28);
-    } else {
-      this._playOneShot('punch-cross', 2.25, 0.30);
-    }
   }
 
   triggerImpactFlash(worldX, worldY, worldZ, colorHex = null) {
@@ -749,8 +728,20 @@ export class PlayerAvatar {
     this.impactGroup.visible = true;
   }
 
-  triggerCelebrate() {
-    this._playOneShot('cheer-two-arms', 1.25, 1.4);
+  triggerReaction(won) {
+    this.swingTimer = 0;
+    this.reaction = won ? 'win' : 'loss';
+    this.reactionTimer = REACTION_LENGTH;
+  }
+
+  activateArmor(duration = 1.28) {
+    this.armorTimer = duration;
+  }
+
+  resetPose() {
+    this.swingTimer = this.reactionTimer = this.armorTimer = 0;
+    this.reaction = null;
+    this.deployment = 0;
   }
 
   updateVisuals(dt, time, feverMode) {
@@ -770,22 +761,20 @@ export class PlayerAvatar {
     this.facing = lerpAngle(this.facing, targetYaw, Math.min(1, dt * 13));
     this.bodyGroup.rotation.y = this.facing;
 
-    if (this.mixer) {
-      if (this.oneShotTimer > 0) {
-        this.oneShotTimer -= dt;
-      } else {
-        if (speed > 3.2) {
-          this._playBaseLoop('jog', Math.max(0.95, speed / 5.4));
-        } else if (speed > 0.45) {
-          this._playBaseLoop('walk', Math.max(1.0, speed / 2.2));
-        } else {
-          this._playBaseLoop('idle-a', 1.0);
-        }
-      }
-      this.mixer.update(dt);
-    }
-
     let jumpOffsetY = 0;
+    if (this.mixer) {
+      if (speed > 3.2) this._playBaseLoop('jog', Math.max(0.95, speed / 5.4));
+      else if (speed > 0.45) this._playBaseLoop('walk', Math.max(1.0, speed / 2.2));
+      else this._playBaseLoop('idle-a', 1.0);
+      this.mixer.update(dt);
+      jumpOffsetY = posePlayer(this, time, speed);
+    }
+    this.reactionTimer = Math.max(0, this.reactionTimer - dt);
+    if (!this.reactionTimer) this.reaction = null;
+    this.armorTimer = Math.max(0, this.armorTimer - dt);
+    const powered = this.armorTimer > 0 || this.overdriveTimer > 0;
+    this.deployment = powered ? Math.min(1, this.deployment + dt * 6) : Math.max(0, this.deployment - dt * 4);
+
     if (this.splitStepTimer > 0) {
       this.splitStepTimer = Math.max(0, this.splitStepTimer - dt);
       jumpOffsetY += Math.sin((1 - this.splitStepTimer / 0.18) * Math.PI) * 0.20;
@@ -794,7 +783,10 @@ export class PlayerAvatar {
     if (this.swingTimer > 0) {
       this.swingTimer = Math.max(0, this.swingTimer - dt);
       const p = 1 - this.swingTimer / this.swingDuration;
+      // Finish the landing independently of the shorter slash visibility window.
       const snap = Math.sin(p * Math.PI);
+      if (this.swingType === 'smash') jumpOffsetY += snap * 0.50;
+      if (this.swingType === 'fever') jumpOffsetY += snap * 0.54;
 
       const showSlash = p > 0.08 && p < 0.86;
       this.slashPivot.visible = showSlash;
@@ -822,12 +814,10 @@ export class PlayerAvatar {
         this.slashCrossMat.opacity = isFever ? fade * 0.85 : isSpin ? fade * 0.55 : 0;
 
         if (isSmash) {
-          jumpOffsetY += snap * 0.56;
           this.slashPivot.position.set(0.18, 1.38, 0.38);
           this.slashPivot.scale.set(1.18, 1.18, 1.18);
           this.slashPivot.rotation.set(0.12, -0.15, Math.PI * 0.48); // Vertical overhead cleave!
         } else if (isFever) {
-          jumpOffsetY += snap * 0.62;
           this.slashPivot.position.set(0, 1.24, 0.40);
           this.slashPivot.scale.set(1.30, 1.30, 1.30);
           this.slashPivot.rotation.set(0.28, 0, -0.34); // Dramatic double-cross plasma slash!
@@ -994,6 +984,8 @@ export class PlayerAvatar {
       this.overdriveGroup.visible = false;
     }
 
+    const d = this.deployment;
+    this.poseArmor?.(d * d * (3 - 2 * d), time);
     this.frostRing.visible = this.slowTimer > 0 && this.overdriveTimer <= 0;
     if (this.frostRing.visible) this.frostRing.rotation.z += dt * 2.5;
   }

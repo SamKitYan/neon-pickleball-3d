@@ -8,6 +8,9 @@ Run `node server.js` from the project directory and open http://127.0.0.1:8787/ 
 
 - Select **Play vs AI** for a match with the current options. **Match setup** changes singles or doubles, difficulty, skills, score target, court, chassis and colours.
 - Open **Match setup** → **Model views** to inspect your robot and paint from four angles. **Concept art** shows the corresponding illustration in the original colours. The suits in `js/chassis.js` use the existing animated skeleton. Reference artwork in `assets/sheets` loads only when the gallery opens.
+- Open **Motion** beside the robot selector to rotate the equipped suit and loop its stance, forehand, point reactions and special move. The preview slows down swings and special moves. Match timing is unchanged.
+- Pick paint, a stock, twin-stripe or checkered finish, a helmet, a paddle shape and a rim colour independently. These choices are cosmetic. A chassis starts with its own equipment when selected. Explicit paddle choices override the playstyle's suggested shape. Both peers use the same cosmetic IDs.
+- Only a scoring rally triggers a win or loss pose. A change of server has no point reaction. The four rigs share locomotion clips, with separate upper-body motion in `js/motion.js`, cel shading in `js/ink.js` and hinged armour in `js/chassis.js`.
 - Move and aim with WASD. Space serves or drives. Hold during a rally to charge. J dinks or drop-serves, K lobs, I spins and L smashes. Esc pauses solo play. Key assignments can be changed under Settings.
 - On touch screens, use the left stick and the shot buttons on the right. Hold Hit to charge during a rally.
 - In Skill mode, E dashes with 25 energy or activates the equipped special at 100. Classic mode hides those controls.

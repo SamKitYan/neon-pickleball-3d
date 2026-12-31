@@ -1,6 +1,7 @@
 // Harbour Cup hard-surface suits. The original clips animate the skeleton.
 // Pieces are built in bone space and batched by finish for each moving joint.
 import * as THREE from 'three';
+import { comicFinish, inkOutline } from './ink.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const INK = 0x10162a,
@@ -82,6 +83,11 @@ function batch(bone, root, finishes) {
     mesh.castShadow = mat === finishes.shell;
     mesh.receiveShadow = mesh.castShadow;
     bone.add(mesh);
+    if (mesh.castShadow) {
+      const contour = new THREE.Mesh(mesh.geometry, finishes.outline);
+      contour.name = 'Ink';
+      mesh.add(contour);
+    }
   }
 }
 
@@ -557,22 +563,27 @@ export function enhanceRobotVisuals(clone, c) {
     width: ice ? 1.19 : titan ? 1.09 : phantom ? 0.81 : 0.94,
     trim: phantom ? 0xe678ff : ice ? 0xa6ddff : IVORY,
   };
+  const lid = c.helmetId || c.id;
+  const visor = {
+    ...suit,
+    titan: lid === 'power',
+    phantom: lid === 'technique',
+    nova: lid === 'allround',
+    ice: lid === 'defense',
+    trim: lid === 'technique' ? 0xf399ff : IVORY,
+  };
   const finishes = {
-    shell: new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      metalness: 0.2,
-      roughness: 0.36,
-      envMapIntensity: 1.1,
-    }),
-    eye: new THREE.MeshBasicMaterial({ color: phantom ? 0xff38e7 : 0x41f8ff, toneMapped: false }),
+    shell: comicFinish(c.skill.hex, c.armorTint, c.pattern),
+    outline: inkOutline(),
+    eye: new THREE.MeshBasicMaterial({ color: visor.phantom ? 0xff38e7 : 0x41f8ff, toneMapped: false }),
     core: new THREE.MeshBasicMaterial({ color: c.accent }),
   };
   const groups = {};
   for (const name of Object.keys(bones)) groups[name] = new THREE.Group();
   const head = new THREE.Group();
-  head.position.y = nova ? 0.154 : 0.134;
+  head.position.y = visor.nova ? 0.154 : 0.134;
   groups.Head.add(head);
-  helmet(head, suit);
+  helmet(head, visor);
   torso(groups.Chest, groups.Spine, groups.Hips, groups.Neck, suit);
   for (const side of [-1, 1]) {
     const prefix = side > 0 ? 'Left' : 'Right';
@@ -589,5 +600,126 @@ export function enhanceRobotVisuals(clone, c) {
     shoe(joint('Foot'), suit);
   }
   for (const [name, root] of Object.entries(groups)) batch(bones[name], root, finishes);
-  return { bones, rightHandBone: bones.RightHand, coreGlowMat: finishes.core };
+  return {
+    bones,
+    rightHandBone: bones.RightHand,
+    coreGlowMat: finishes.core,
+    mountArmor: () => mountArmor(bones, suit, finishes, c.skill.hex),
+  };
+}
+
+// Mount the hinged plates separately from the rigid shell. The gallery's
+// orthographic views do not need these moving parts or their light material.
+function mountArmor(bones, suit, finishes, signal) {
+  const { titan, phantom, ice, paint } = suit;
+  const panels = [];
+  const rails = new THREE.MeshBasicMaterial({ color: signal });
+  const base = rails.color.clone();
+  const halo = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { signal: { value: base }, strength: { value: 0 } },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 center = modelViewMatrix * vec4(0.,0.,0.,1.);
+        center.xy += position.xy;
+        gl_Position = projectionMatrix * center;
+      }`,
+    fragmentShader: `
+      varying vec2 vUv;
+      uniform vec3 signal;
+      uniform float strength;
+      void main() {
+        vec2 r = (vUv-.5)*2.;
+        float light = pow(max(0.,1.-dot(r,r)),3.);
+        gl_FragColor = vec4(signal,strength*light);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const glowQuad = new THREE.PlaneGeometry(0.54, 0.54);
+  const mounts = { ...finishes, rails };
+  for (const side of [-1, 1]) {
+    const arm = bones[side > 0 ? 'LeftLowerArm' : 'RightLowerArm'];
+    const joint = ice ? arm : bones.Chest;
+    const count = phantom || titan ? 2 : 1;
+    for (let i = 0; i < count; ++i) {
+      const hinge = new THREE.Group();
+      joint.add(hinge);
+      const plate = new THREE.Group();
+      const h = phantom ? 0.6 - i * 0.11 : titan ? 0.32 - i * 0.055 : ice ? 0.41 : 0.29;
+      const w = ice ? 0.156 : phantom ? 0.057 : titan ? 0.067 : 0.093;
+      const d = ice ? 0.036 : 0.052;
+      // Tapered wing, segmented vent, gauntlet shield or round turbine.
+      if (suit.nova) {
+        const wheel = form(
+          plate,
+          new THREE.CylinderGeometry(w * 1.28, w * 1.28, 0.1, 16),
+          paint,
+          0,
+          h * 0.68,
+          0,
+        );
+        wheel.rotation.x = Math.PI / 2;
+        for (const face of [-1, 1]) {
+          form(plate, new THREE.TorusGeometry(0.083, 0.019, 6, 24), 'rails', 0, h * 0.68, face * 0.056);
+          oval(plate, INK, 0, h * 0.68, face * 0.054, 0.059, 0.059, 0.017);
+        }
+        panel(plate, GRAPHITE, 0, 0.073, 0, 0.061, 0.17, 0.065);
+      } else {
+        form(
+          plate,
+          hull(
+            [
+              [0, w * 0.49, d * 0.65],
+              [h * 0.23, w, d],
+              [h * 0.78, w * 0.88, d * 0.92],
+              [h, phantom ? 0.003 : w * 0.49, d * 0.4],
+            ],
+            0.54,
+            8,
+          ),
+          paint,
+        );
+        for (const face of [-1, 1]) {
+          panel(plate, INK, 0, h * 0.49, face * d * 0.92, w * 1.18, h * 0.57, 0.016);
+          panel(plate, 'rails', 0, h * 0.49, face * (d + 0.01), w * 0.6, h * 0.49, 0.011);
+        }
+        if (ice) for (const y of [0.28, 0.68]) panel(plate, IVORY, 0, h * y, d + 0.022, w * 1.55, 0.023, 0.012);
+      }
+      batch(hinge, plate, mounts);
+      const emitter = new THREE.Mesh(glowQuad, halo);
+      emitter.position.set(0, h * 0.7, 0);
+      hinge.add(emitter);
+      panels.push({ side, i, hinge });
+    }
+  }
+  function pose(amount, time) {
+    const glow = amount * (0.84 + 0.16 * Math.sin(time * 12));
+    finishes.shell.uniforms.energy.value = glow;
+    halo.uniforms.strength.value = glow * 0.56;
+    rails.color.copy(base).multiplyScalar(0.18 + 3.2 * glow);
+    if (amount > 0) finishes.core.color.copy(base).multiplyScalar(1 + glow * 3);
+    for (const { side: s, i, hinge: g } of panels) {
+      g.visible = amount > 0.001;
+      if (!g.visible) continue;
+      g.scale.set(0.42 + 0.58 * amount, 0.18 + 0.82 * amount, 0.54 + 0.46 * amount);
+      if (ice) {
+        g.position.set(s * (0.05 + 0.15 * amount), -0.14, 0.072 * amount);
+        g.rotation.set(0.95, s * 0.24, -s * (0.28 + 0.64 * amount));
+      } else {
+        g.position.set(
+          s * (0.115 + 0.12 * amount + i * 0.074),
+          0.069 + i * 0.008,
+          -0.132 - 0.083 * amount - i * 0.023,
+        );
+        const angle = titan ? 0.38 + i * 0.46 : phantom ? 0.84 + i * 0.72 : 1.14;
+        g.rotation.set(-0.28 + 0.12 * amount, 0, -s * (2.95 + (angle - 2.95) * amount));
+      }
+    }
+  }
+  pose(0, 0);
+  return pose;
 }

@@ -28,6 +28,9 @@ export class PickleballGame {
       winScore: 11,
       charId: 'power',      // 'power' | 'technique' | 'allround' | 'defense'
       playstyleId: 'power', // freely mixable playstyle!
+      helmetId: null,
+      pattern: null,
+      paddleId: null,
       armorColorId: null,   // freely selectable robot armor color!
       paddleColorId: null,  // freely selectable paddle neon color!
       skillId: 'inferno_smash',
@@ -353,21 +356,7 @@ export class PickleballGame {
         }
       }
 
-      const customOpts = onlineRoster
-        ? entry
-          ? {
-              playstyleId: entry.playstyleId || entry.charId,
-              armorColorId: entry.armorColorId || null,
-              paddleColorId: entry.paddleColorId || null,
-            }
-          : null
-        : isHuman
-        ? {
-            playstyleId: this.config.playstyleId,
-            armorColorId: this.config.armorColorId,
-            paddleColorId: this.config.paddleColorId,
-          }
-        : null;
+      const customOpts = onlineRoster ? entry : isHuman ? this.config : null;
       const avatar = new PlayerAvatar(getCharacter(charId, skillOverride, customOpts), team, slot, isHuman, label);
       // Initial official doubles sides: slot 0/1 start on Right (Even), slot 2/3 start on Left (Odd)
       avatar.courtSide = slot < 2 ? 'right' : 'left';
@@ -454,6 +443,7 @@ export class PickleballGame {
       p.charging = false;
       p.chargeTime = 0;
       p.activeSwing = null;
+      p.resetPose();
       p.volleyMomentumTimer = 0;
       p.stunTimer = 0;
       p.slowTimer = 0;
@@ -680,6 +670,7 @@ export class PickleballGame {
       }
     }
 
+    if (this.state.phase === 'point_end') return;
     const prevZ = player.z;
 
     player.charging = Boolean(input.charging);
@@ -840,6 +831,7 @@ export class PickleballGame {
 
   _activateVoltOverdrive(player) {
     player.fever = 0;
+    player.activateArmor();
     player.overdriveTimer = 7.5; // 7.5s Dominant ALL-STATS UP (+48% Speed, +36% Power, +60% Spin, +32% Reach, Immune to Freeze/Stun!)
     player.slowTimer = 0;
     player.stunTimer = 0;
@@ -980,6 +972,7 @@ export class PickleballGame {
       this.state.slowMoTimer = 0;
     }
 
+    if (skillId) player.activateArmor();
     const incomingSkill = this.ball.skillTag;
     const incomingWasInferno = incomingSkill === 'inferno_smash';
     const incomingWasPopUp = this.ball.isPopUp;
@@ -1465,7 +1458,8 @@ export class PickleballGame {
     let outcomeMsg = '';
     let bannerColor = rallyWinner === 'blue' ? '#38bdf8' : '#fb7185';
 
-    if (rallyWinner === this.state.servingTeam) {
+    const scored = rallyWinner === this.state.servingTeam;
+    if (scored) {
       // ONLY serving team scores -> AND ONLY serving team partners swap Left/Right sides!
       if (rallyWinner === 'blue') this.state.scoreBlue += 1;
       else this.state.scoreRed += 1;
@@ -1504,18 +1498,10 @@ export class PickleballGame {
       }
     }
 
-    const localTeam = this.players[this.localSlot]?.team || 'blue';
-    sound.playPoint(rallyWinner === localTeam);
-    // Winning team characters celebrate with real motion-captured cheer animation!
-    for (const p of this.players) {
-      if (p.team === rallyWinner && typeof p.triggerCelebrate === 'function') {
-        p.triggerCelebrate();
-      }
-    }
-
     const bannerText = `${this.t(reasonKey)} · ${outcomeMsg}`;
     this._emitEvent({
       kind: 'point',
+      rallyWinner, scored,
       text: bannerText,
       color: bannerColor,
       scoreBlue: this.state.scoreBlue,
@@ -1550,6 +1536,12 @@ export class PickleballGame {
       this.ui.showCallout(ev.text, ev.color, ev.kind === 'point');
     }
     if (ev.kind === 'point') {
+      sound.playPoint(ev.rallyWinner === this.players[this.localSlot]?.team);
+      for (const player of this.players) {
+        player.vx = player.vz = 0;
+        player.charging = false;
+        if (ev.scored) player.triggerReaction(player.team === ev.rallyWinner);
+      }
       this.ui.updateScore(ev.scoreBlue, ev.scoreRed, this.config.winScore, ev.servingTeam, ev.serverNumber);
     }
     if (ev.kind === 'match_end') {
@@ -1597,6 +1589,7 @@ export class PickleballGame {
         f: +p.facing.toFixed(2),
         fv: Math.round(p.fever),
         od: +p.overdriveTimer.toFixed(2),
+        armor: +p.armorTimer.toFixed(2),
         st: +p.swingTimer.toFixed(2),
         sy: p.swingType,
         ch: p.charging,
@@ -1609,6 +1602,9 @@ export class PickleballGame {
 
   _applyGuestSnapshot(snap) {
     if (this.state.phase !== snap.phase && snap.phase !== 'rally') this.clearInput();
+    if (this.state.phase !== 'serve' && snap.phase === 'serve') {
+      for (const p of this.players) p.resetPose();
+    }
     this.state.phase = snap.phase;
     this.state.scoreBlue = snap.sb;
     this.state.scoreRed = snap.sr;
@@ -1690,6 +1686,7 @@ export class PickleballGame {
       p.facing = ps.f;
       p.fever = ps.fv;
       p.overdriveTimer = ps.od || 0;
+      p.armorTimer = ps.armor || 0;
       if (ps.st > p.swingTimer + 0.05) {
         p.triggerSwing(ps.sy || 'forehand');
       }
@@ -1933,8 +1930,15 @@ export class PickleballGame {
     this.lastFrame = now;
 
     // Static overlays need neither simulation nor a post-processing pass.
-    if (['menu', 'paused', 'match_end'].includes(this.state.phase)) return;
-    this._stepSimulation(dt);
+    if (['menu', 'paused'].includes(this.state.phase)) return;
+    if (this.state.phase === 'match_end') {
+      if (!this.players.some(p => p.reactionTimer > 0)) return;
+      const elapsed = Math.min(.05, dt);
+      this.clockTime += elapsed;
+      for (const p of this.players) p.updateVisuals(elapsed, this.clockTime, false);
+    } else {
+      this._stepSimulation(dt);
+    }
     if (this.composer) {
       this.composer.render();
     } else {

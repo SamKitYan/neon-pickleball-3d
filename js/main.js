@@ -1,6 +1,6 @@
 // UI Controller & Entry Point for Pickleball Fever 3D (Redesigned Athlete Archetype Cards + Skill Picker)
 import { PLAYSTYLES, SKILLS, ARMOR_COLORS, PADDLE_COLORS, I18N, formatKeyCode, getCharacter } from './config.js';
-import { getPortraitFallbackSVG, getPortraitDataUrl, renderAllRobotPortraits, renderCustomRobotPortrait, renderModelViews } from './portraits.js';
+import { getPortraitFallbackSVG, getPortraitDataUrl, renderAllRobotPortraits, renderCustomRobotPortrait, renderModelViews, createMotionStage } from './portraits.js';
 import { bindTouch } from './touch.js';
 import { sound } from './audio.js';
 import { PickleballGame } from './game.js';
@@ -73,31 +73,51 @@ class GameUI {
     const gallery = $('suit-gallery');
     const art = $('suit-art');
     const views = $('suit-views');
-    const show = (model) => {
-      art.hidden = model;
-      views.hidden = !model;
-      $('show-art').setAttribute('aria-pressed', String(!model));
-      $('show-model').setAttribute('aria-pressed', String(model));
+    const motion = $('suit-motion');
+    let stage, current;
+    const show = (tab) => {
+      if (tab === 'motion' && stage) return;
+      art.hidden = tab !== 'art';
+      views.hidden = tab !== 'model';
+      motion.hidden = tab !== 'motion';
+      for(const id of ['art','model','motion']) $('show-' + id).setAttribute('aria-pressed',String(tab===id));
+      stage?.dispose();
+      stage = null;
+      if (tab === 'motion') {
+        $('stage-paddle').textContent = current.paddleLabel[this.lang];
+        stage = createMotionStage(current, $('stage-frame'), $('stage-actions'), this.t('previewActions'), this.t('previewError'));
+      }
     };
-    $('show-art').onclick = () => show(false);
-    $('show-model').onclick = () => show(true);
+    $('show-art').onclick = () => show('art');
+    $('show-model').onclick = () => show('model');
+    $('show-motion').onclick = () => show('motion');
     $('close-gallery').onclick = () => gallery.close();
-    gallery.onclose = () => views.replaceChildren();
-    $('view-suit').onclick = async () => {
+    gallery.onclose = () => {
+      stage?.dispose();
+      stage = null;
+      views.replaceChildren();
+    };
+    $('view-suit').onclick = () => openGallery('model');
+    $('view-motion').onclick = () => openGallery('motion');
+    const openGallery = async (tab) => {
       const cfg = this.game.config;
       const c = getCharacter(cfg.charId, cfg.skillId, cfg);
+      current = c;
       $('suit-title').textContent = c.name[this.lang];
       art.alt = c.name[this.lang] + ' · ' + this.t('artwork');
       art.src = './assets/sheets/' + c.id + '.webp';
       const pending = document.createElement('p');
       pending.textContent = '3D …';
       views.replaceChildren(pending);
-      show(true);
+      show(tab);
       gallery.showModal();
       try {
         const images = await renderModelViews(c);
         if (!pending.isConnected) return;
-        if (!images) return show(false);
+        if (!images) {
+          if (!views.hidden) show('art');
+          return;
+        }
         views.replaceChildren(...images.map((url, i) => {
           const figure = document.createElement('figure');
           const img = new Image();
@@ -110,7 +130,7 @@ class GameUI {
         }));
       } catch (err) {
         console.warn('Model preview unavailable', err);
-        if (pending.isConnected) show(false);
+        if (pending.isConnected && !views.hidden) show('art');
       } finally {
         if (pending.isConnected) pending.textContent = this.t('previewError');
       }
@@ -121,7 +141,7 @@ class GameUI {
     if (this.portraitsStarted) return;
     this.portraitsStarted = true;
     renderAllRobotPortraits((charId, dataUrl) => {
-      if (charId === this.game.config.charId && this.game.config.armorColorId) return;
+      if (charId === this.game.config.charId && (this.game.config.armorColorId || this.game.config.helmetId || this.game.config.pattern)) return;
       const slot = document.querySelector(`.hero-portrait-stage[data-char-id="${charId}"]`);
       if (slot) {
         slot.innerHTML = `<img src="${dataUrl}" alt="${charId}" class="portrait-3d-img loaded" />`;
@@ -334,12 +354,30 @@ class GameUI {
       psRow.appendChild(btn);
     }
 
-    // 2. Free Robot Armor Paint Color Swatches (LIVE-UPDATES 3D Studio Portrait!)
-    const activeChar = getCharacter(this.game.config.charId, this.game.config.skillId, {
-      playstyleId: this.game.config.playstyleId,
-      armorColorId: this.game.config.armorColorId,
-      paddleColorId: this.game.config.paddleColorId,
-    });
+    const cfg = this.game.config;
+    const activeChar = getCharacter(cfg.charId, cfg.skillId, cfg);
+    const choose = (key, value) => {
+      cfg[key] = value;
+      this._renderCustomStrip();
+      this._renderCharacterCards();
+    };
+    const gear = (row, key, current, values) => {
+      row.replaceChildren(...values.map(([value, label]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'custom-pill' + (current === value ? ' active' : '');
+        btn.setAttribute('aria-pressed', String(current === value));
+        btn.textContent = label;
+        btn.dataset.gear = value;
+        btn.onclick = () => choose(key, value);
+        return btn;
+      }));
+    };
+    gear($('pattern-row'), 'pattern', activeChar.pattern,
+      ['plain','sprint','check'].map((key,i) => [key, this.t('patterns')[i]]));
+    gear($('helmet-row'), 'helmetId', activeChar.helmetId, PLAYSTYLES.map(c => [c.id, c.name.en]));
+    gear($('shape-row'), 'paddleId', activeChar.paddleShape,
+      PLAYSTYLES.map((c, i) => [c.paddleShape, this.t('paddleTypes')[i]]));
     armRow.innerHTML = '';
     for (const ac of ARMOR_COLORS) {
       const isSelected = this.game.config.armorColorId
@@ -350,21 +388,8 @@ class GameUI {
       sw.className = `color-swatch ${isSelected ? 'selected' : ''}`;
       sw.style.setProperty('--sw', ac.swatch);
       sw.title = ac.name[this.lang];
-      sw.addEventListener('click', async () => {
-        this.game.config.armorColorId = ac.id;
-        this._renderCustomStrip();
-        this._renderCharacterCards();
-        const updatedChar = getCharacter(this.game.config.charId, this.game.config.skillId, {
-          playstyleId: this.game.config.playstyleId,
-          armorColorId: this.game.config.armorColorId,
-          paddleColorId: this.game.config.paddleColorId,
-        });
-        const newUrl = await renderCustomRobotPortrait(updatedChar);
-        if (newUrl && this.game.config.armorColorId === ac.id && this.game.config.charId === updatedChar.id) {
-          const slot = document.querySelector(`.hero-portrait-stage[data-char-id="${updatedChar.id}"]`);
-          if (slot) slot.innerHTML = `<img src="${newUrl}" alt="${updatedChar.id}" class="portrait-3d-img loaded" />`;
-        }
-      });
+      sw.setAttribute('aria-pressed', String(isSelected));
+      sw.onclick = () => choose('armorColorId', ac.id);
       armRow.appendChild(sw);
     }
 
@@ -379,11 +404,8 @@ class GameUI {
       sw.className = `color-swatch ${isSelected ? 'selected' : ''}`;
       sw.style.setProperty('--sw', pc.swatch);
       sw.title = pc.name[this.lang];
-      sw.addEventListener('click', () => {
-        this.game.config.paddleColorId = pc.id;
-        this._renderCustomStrip();
-        this._renderCharacterCards();
-      });
+      sw.setAttribute('aria-pressed', String(isSelected));
+      sw.onclick = () => choose('paddleColorId', pc.id);
       padRow.appendChild(sw);
     }
   }
@@ -393,13 +415,7 @@ class GameUI {
     grid.innerHTML = '';
     for (const baseCh of PLAYSTYLES) {
       const selected = this.game.config.charId === baseCh.id;
-      const ch = selected
-        ? getCharacter(baseCh.id, this.game.config.skillId, {
-            playstyleId: this.game.config.playstyleId,
-            armorColorId: this.game.config.armorColorId,
-            paddleColorId: this.game.config.paddleColorId,
-          })
-        : baseCh;
+      const ch = selected ? getCharacter(baseCh.id, this.game.config.skillId, this.game.config) : baseCh;
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `char-card ${selected ? 'selected' : ''}`;
@@ -441,9 +457,19 @@ class GameUI {
           </div>
         </div>
       `;
+      if (selected && !cachedUrl && this.portraitsStarted) {
+        const slot = card.querySelector('.hero-portrait-stage');
+        renderCustomRobotPortrait(ch).then(url => {
+          if (slot.isConnected && url) slot.innerHTML = `<img src="${url}" alt="${ch.id}" class="portrait-3d-img loaded" />`;
+        });
+      }
       card.addEventListener('click', () => {
+        if (selected) return;
         this.game.config.charId = baseCh.id;
         this.game.config.playstyleId = baseCh.id;
+        this.game.config.helmetId = null;
+        this.game.config.pattern = null;
+        this.game.config.paddleId = null;
         this.game.config.armorColorId = null;
         this.game.config.paddleColorId = null;
         this.game.config.skillId = baseCh.defaultSkill;
@@ -688,6 +714,9 @@ class GameUI {
           playstyleId: this.game.config.playstyleId,
           armorColorId: this.game.config.armorColorId,
           paddleColorId: this.game.config.paddleColorId,
+          helmetId: this.game.config.helmetId,
+          pattern: this.game.config.pattern,
+          paddleId: this.game.config.paddleId,
           skillId: this.game.config.skillId,
           playerName: this.lang === 'zh' ? '房主 (P1)' : 'Host (P1)',
         });
@@ -717,6 +746,9 @@ class GameUI {
           playstyleId: this.game.config.playstyleId,
           armorColorId: this.game.config.armorColorId,
           paddleColorId: this.game.config.paddleColorId,
+          helmetId: this.game.config.helmetId,
+          pattern: this.game.config.pattern,
+          paddleId: this.game.config.paddleId,
           skillId: this.game.config.skillId,
           playerName: this.lang === 'zh' ? '好友玩家' : 'Friend',
         });
@@ -799,11 +831,7 @@ class GameUI {
         const entry = roster.find((r) => r.slot === s);
         if (entry) {
           const isMe = entry.slot === net.mySlot;
-          const charCfg = getCharacter(entry.charId, entry.skillId, {
-            playstyleId: entry.playstyleId || entry.charId,
-            armorColorId: entry.armorColorId || null,
-            paddleColorId: entry.paddleColorId || null,
-          });
+          const charCfg = getCharacter(entry.charId, entry.skillId, entry);
           const armorSwatch = entry.armorColorId
             ? ARMOR_COLORS.find((a) => a.id === entry.armorColorId)?.swatch || charCfg.themeColor
             : charCfg.themeColor;

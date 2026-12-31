@@ -41,6 +41,8 @@ def new_client(browser, errors, touch=False):
     if not touch:
         page.context.new_cdp_session(page).send('Emulation.setTouchEmulationEnabled', {'enabled': False})
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text)
+            if msg.type == "error" and "Shader Error" in msg.text else None)
     # Same libraries as the import map, without needing the public CDN or PeerJS cloud.
     page.route("https://cdn.jsdelivr.net/npm/three@0.170.0/**", lambda r: r.fulfill(
         path=MODULES / "three" / r.request.url.split("0.170.0/")[1]))
@@ -89,7 +91,19 @@ def solo(p):
     print("PASS solo, serve, key swap, blur, pause, AI rally")
     p.click("#btn-hud-menu")
     p.click("#home-setup")
-    p.click("#view-suit")
+    p.click('[data-gear="technique"]')
+    p.click('[data-gear="teardrop"]')
+    p.click('[data-gear="sprint"]')
+    p.click('#custom-armor-row button:nth-child(5)')
+    p.click('#custom-paddle-row button:nth-child(7)')
+    p.click("#view-motion")
+    p.wait_for_selector('#stage-frame canvas')
+    for action in ['swing', 'win', 'loss', 'skill', 'idle']:
+        button = p.locator(f'#stage-actions [data-preview="{action}"]')
+        button.click()
+        assert button.get_attribute('aria-pressed') == 'true'
+    p.click("#show-model")
+    assert p.locator("#stage-frame canvas").count() == 0
     p.wait_for_function("""() => {
       const images = [...document.querySelectorAll('#suit-views figure img')];
       return images.length === 4 && images.every(i => i.naturalWidth && i.src.startsWith('data:image/png'));
@@ -104,10 +118,32 @@ def solo(p):
     assert p.is_hidden("#skill-section")
     p.click("#btn-start-ai")
     assert p.inner_text("#official-score-call") == "0 - 0 - 2"
-    p.evaluate("""() => {
+    p.evaluate("""async () => {
+      await Promise.all(game.players.map(p => p.ready));
+      const {PLAYSTYLES} = await import('./js/config.js');
+      const c = game.players[0].charConfig;
+      if (c.id!=='power' || c.helmetId!=='technique' || c.paddleShape!=='teardrop' ||
+          c.pattern!=='sprint' || c.armorTint!==0x10b981 || c.paddleAccentHex!==0xfb7185 ||
+          c.power!==PLAYSTYLES[0].power) throw Error('Cosmetic or stats mismatch');
+      const poses = () => new Set(game.players.map(p => {
+        p.updateVisuals(0,0,false);
+        return p.bones.RightUpperArm.quaternion.toArray().join();
+      })).size;
+      if(poses()!==4) throw Error('Expected four ready poses');
+      for(const p of game.players) {
+        p.triggerSwing();
+        p.swingTimer=p.swingDuration*.57;
+      }
+      if(poses()!==4) throw Error('Expected four contact poses');
+      for(const p of game.players) p.resetPose();
       window.finish = team => {
         game.state.phase = 'rally';
+        const scored = game.state.servingTeam === team;
         game._resolveRallyOutcome(team, 'doubleBounce');
+        for (const p of game.players) {
+          const expected = scored ? (p.team===team?'win':'loss') : null;
+          if(p.reaction!==expected) throw Error('Wrong reaction: '+p.reaction);
+        }
         if(game.state.phase === 'point_end') game._resetPositionsForServe();
       };
       finish('red');
@@ -126,23 +162,28 @@ def solo(p):
     p.click("#btn-play-again")
     assert p.inner_text("#official-score-call") == "0 - 0 - 2"
     p.click("#btn-hud-menu")
+    print("PASS cosmetics, motion viewer, four idle and stroke poses, scoring reactions")
     print("PASS doubles side-out, rotation, ice reset, win by two, replay")
 
 
 def skills(p):
     p.evaluate("""async () => {
-      const {SKILLS} = await import('./js/config.js');
+      const {SKILLS, PLAYSTYLES} = await import('./js/config.js');
       const cfg = { ...game.config };
       for (const skill of SKILLS) {
         Object.assign(game.config, {format:'1v1', mode:'fever', skillId:skill.id, courtTheme:'sunny'});
+        game.config.charId = PLAYSTYLES.find(c=>c.defaultSkill===skill.id).id;
         game.startMatch();
         const player = game.players[0];
+        await player.ready;
         game.state.phase = 'rally';
         player.fever = 100;
         game.ball.pos.set(player.x, 1.2, player.z - 0.4);
         Object.assign(game.ball, {active:true, lastHitTeam:'red', rallyHits:3, bouncesOnSide:1});
         game.pressKey(game.keybinds.skill);
         game._stepSimulation(1/60);
+        if (player.armorTimer<=0 || player.deployment<=0 || game._buildSnapshot().ps[0].armor<=0)
+          throw Error('Missing armor activation or snapshot');
         if (player.fever !== 0) throw Error('Skill did not activate: ' + skill.id);
         if (skill.id === 'volt_zone') {
           if (!player.overdriveTimer) throw Error('Overdrive missing');
@@ -152,14 +193,22 @@ def skills(p):
           if (player.slowTimer > 0) throw Error('Overdrive failed to resist ice');
         } else if (game.ball.skillTag !== skill.id) throw Error('Wrong shot: ' + skill.id);
         for (let i=0;i<90;i++) game._stepSimulation(1/60);
+        player.overdriveTimer=0;
+        for(let i=0;i<48;i++) player.updateVisuals(.05,i*.05,true);
+        if(player.deployment!==0) throw Error('Armor failed to close');
       }
       game.config = cfg;
       game.returnToMenu();
     }""")
-    print("PASS four skill activations and ice immunity")
+    print("PASS four skill activations, armor deployment and retraction, ice immunity")
 
 
 def online(host, guest):
+    guest.click("#home-setup")
+    guest.click('[data-gear="defense"]')
+    guest.click('[data-gear="control"]')
+    guest.click('[data-gear="check"]')
+    guest.click('#back-home')
     for p in (host, guest):
         p.click("#home-online")
     host.click("#btn-create-room")
@@ -175,6 +224,11 @@ def online(host, guest):
     guest.wait_for_function("game.net.format==='1v1'")
     host.click("#btn-start-online")
     guest.wait_for_selector("#hud")
+    for client in (host, guest):
+        assert client.evaluate("""game.players.map(p => {
+          const c = p.charConfig;
+          return [c.helmetId, c.paddleShape, c.pattern];
+        })""") == [['technique', 'teardrop', 'sprint'], ['defense', 'control', 'check']]
     assert guest.evaluate("game.localSlot === 1 && game.config.courtTheme === 'sunset' && game.camera.position.z < 0")
     host.evaluate("game.pressKey(game.keybinds.drive); game._stepSimulation(0.04)")
     guest.wait_for_function("game.state.phase==='rally'")
@@ -187,8 +241,11 @@ def online(host, guest):
     host.wait_for_function("[...game.net.guestInputs.values()].some(input => input.swingDrive)")
     host.evaluate("game._stepSimulation(.04)")
     assert host.evaluate("game.state.phase") == "rally"
-    host.evaluate("finish('red'); game._stepSimulation(.04)")
+    host.evaluate("game._resolveRallyOutcome('red', 'doubleBounce'); game._stepSimulation(.04)")
     guest.wait_for_function("game.state.scoreRed===1")
+    assert guest.evaluate("game.players.map(p=>p.reaction)") == ["loss", "win"]
+    host.evaluate("game._resetPositionsForServe(); game._stepSimulation(.04)")
+    guest.wait_for_function("game.state.phase==='serve' && game.players.every(p=>p.reaction===null)")
     assert guest.evaluate("game.stadium.serviceBoxHighlight.position.x < 0")
     guest.click("#btn-hud-menu")
     host.wait_for_function("game.net.roster.length===1")

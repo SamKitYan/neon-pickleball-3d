@@ -557,6 +557,11 @@ export const I18N = {
     kbSkill: 'SKILL POWER 大招 / 瞬步',
     customPlaystyle: '玩法類型',
     customArmorColor: '機體塗裝色',
+    pattern: '塗裝圖案', patterns: ['原裝','雙線','方格旗'],
+    helmet: '頭盔', paddle: '球拍', motion: '動作預覽',
+    paddleTypes: ['重砲','旋球','寬面','控球'],
+    previewActions: ['待機','揮拍','得分','失分','必殺技'],
+    previewHint: '左右拖動旋轉機體',
     customPaddleColor: '球拍霓虹色',
   },
   en: {
@@ -720,6 +725,11 @@ export const I18N = {
     kbSkill: 'SKILL POWER / Dash',
     customPlaystyle: 'Playstyle',
     customArmorColor: 'Robot Color',
+    pattern: 'Pattern', patterns: ['Stock','Twin stripe','Checkered'],
+    helmet: 'Helmet', paddle: 'Paddle', motion: 'Motion',
+    paddleTypes: ['Power','Spin','Wide','Control'],
+    previewActions: ['Idle','Swing','Score','Loss','Special'],
+    previewHint: 'Drag to rotate',
     customPaddleColor: 'Paddle Color',
   },
 };
@@ -735,7 +745,7 @@ export function getCourtTheme(id) {
 export function getCharacter(id, skillOverride = null, customOpts = null) {
   const base = PLAYSTYLES.find((c) => c.id === id) || PLAYSTYLES[0];
   const skill = skillOverride ? getSkill(skillOverride) : base.skill;
-  let result = { ...base, skill };
+  let result = { ...base, skill, helmetId: base.id, pattern: 'plain' };
 
   if (customOpts) {
     // Allow freely mixing ANY Playstyle (Power / Technique / All-Round / Defense) onto ANY Robot chassis!
@@ -757,6 +767,15 @@ export function getCharacter(id, skillOverride = null, customOpts = null) {
           chargeSpeed: ps.chargeSpeed,
         };
       }
+    }
+    // Each cosmetic is resolved against the local catalogue, including online matches.
+    if (['sprint','check'].includes(customOpts.pattern)) result.pattern = customOpts.pattern;
+    const lid = PLAYSTYLES.find(c => c.id === customOpts.helmetId);
+    if (lid) result.helmetId = lid.id;
+    const paddle = PLAYSTYLES.find(c => c.paddleShape === customOpts.paddleId);
+    if (paddle) {
+      result.paddleShape = paddle.paddleShape;
+      result.paddleLabel = paddle.paddleLabel;
     }
     // Custom Robot Armor Paint Color!
     if (customOpts.armorColorId) {
